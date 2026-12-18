@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""
+My Work Desk — SGSA FF updater (runs in GitHub Actions, cloud only).
+Reads the latest "Secondary Tracker" .xlsb from faijan.labs Gmail (forwarded
+from Outlook by Power Automate), computes the 3 SGSA tables, encrypts them
+with DATA_KEY, and writes sgsa.enc + sgsa.hash to the repo root.
+
+Env vars:
+  GMAIL_USER, GMAIL_APP_PASSWORD  -> Gmail IMAP login (app password)
+  DATA_KEY                        -> password that locks/unlocks the data
+  SGSA_LOCAL_FILE (optional)      -> a local .xlsb path; skips IMAP (for testing)
+"""
+import os, sys, io, json, base64, hashlib, datetime, email, imaplib, re
+import pandas as pd, numpy as np
+from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ENC_PATH  = os.path.join(ROOT, "sgsa.enc")
+HASH_PATH = os.path.join(ROOT, "sgsa.hash")
+
+# ---------------- fetch newest Secondary Tracker .xlsb ----------------
+def fetch_xlsb_from_gmail():
+    user = os.environ["GMAIL_USER"]; pw = os.environ["GMAIL_APP_PASSWORD"]
+    M = imaplib.IMAP4_SSL("imap.gmail.com")
+    M.login(user, pw)
+    M.select("INBOX")
+    uids = []
+    try:  # Gmail-specific powerful search
+        typ, data = M.uid("SEARCH", None, "X-GM-RAW",
+                          '"has:attachment filename:xlsb (Secondary_Tracker OR \\"Secondary Update\\" OR \\"Secondary Tracker\\")"')
+        if typ == "OK":
+            uids = data[0].split()
+    except Exception as e:
+        print("X-GM-RAW search failed, falling back:", e)
+    if not uids:  # fallback: recent messages, filter in code
+        since = (datetime.date.today() - datetime.timedelta(days=20)).strftime("%d-%b-%Y")
+        typ, data = M.uid("SEARCH", None, f'(SINCE {since})')
+        uids = data[0].split() if typ == "OK" else []
+    # newest first
+    for uid in reversed(uids):
+        typ, data = M.uid("FETCH", uid, "(RFC822)")
+        if typ != "OK" or not data or not data[0]:
+            continue
+        msg = email.message_from_bytes(data[0][1])
+        mdate = msg.get("Date", "")
+        for part in msg.walk():
+            fn = part.get_filename()
+            if fn and fn.lower().endswith(".xlsb") and "secondary" in fn.lower():
+                payload = part.get_payload(decode=True)
+                if payload:
+                    M.logout()
+                    return payload, fn, mdate
+    M.logout()
+    raise RuntimeError("No Secondary Tracker .xlsb found in faijan.labs inbox.")
+
+# ---------------- compute the 3 SGSA tables ----------------
+def compute(xlsb_bytes):
+    df = pd.read_excel(io.BytesIO(xlsb_bytes), sheet_name="RS BASE ", engine="pyxlsb", header=0)
+    df.columns = [str(c).strip() for c in df.columns]
+    for c in ["PRI TGT","PRI ACH","SEC TGT","SEC ACH","Yest Ach"]:
+        df[c] = pd.to_numeric(df[c], errors="coerce").fillna(0)
+    for c in ["Area","Channel","Basepack Plg","Emp Name"]:
+        df[c] = df[c].astype(str).str.strip()
+    sg = df[(df["Area"].str.upper()=="SGSA") & (df["Emp Name"]!="") & (df["Emp Name"].str.lower()!="nan")].copy()
+    sg["grp"] = np.where(sg["Basepack Plg"].str.upper()=="PP", "PP", "D+F+NUTS")
+
+    pct = lambda a,t: round(a/t*100,1) if t else 0.0
+    def agg(d):
+        return dict(pri_tgt=round(d["PRI TGT"].sum(),1), pri_ach=round(d["PRI ACH"].sum(),1),
+                    sec_tgt=round(d["SEC TGT"].sum(),1), sec_ach=round(d["SEC ACH"].sum(),1),
+                    yest=round(d["Yest Ach"].sum(),1))
+    def row(a):
+        a["pri_pct"]=pct(a["pri_ach"],a["pri_tgt"]); a["sec_pct"]=pct(a["sec_ach"],a["sec_tgt"])
+        a["yest_pct"]=pct(a["yest"],a["sec_tgt"]); return a
+
+    tables = {}
+    for key, g in [("dc_dfn","D+F+NUTS"), ("dc_pp","PP")]:
+        sub = sg[(sg["Channel"]=="DC") & (sg["grp"]==g)]
+        rows = [row({**agg(d), "emp": e}) for e, d in sub.groupby("Emp Name")]
+        rows.sort(key=lambda r: -r["sec_tgt"])
+        tables[key] = {"rows": rows, "total": row(agg(sub))}
+    ofm = sg[sg["Channel"]=="OFM"]; orows = []
+    for e, d in sorted(ofm.groupby("Emp Name"), key=lambda kv: -kv[1]["SEC TGT"].sum()):
+        for g, gd in d.groupby("grp"):
+            a = row(agg(gd)); a.update(emp=e, group=g, is_tot=False); orows.append(a)
+        t = row(agg(d)); t.update(emp=e, group="Total", is_tot=True); orows.append(t)
+    tables["ofm"] = {"rows": orows, "total": row(agg(ofm))}
+    return tables
+
+def moc_from_name(fn):
+    m = re.search(r"MOC[_ ]?(\d{2})(\d{2})", fn or "")
+    if m:
+        mm, yy = int(m.group(1)), int(m.group(2))
+        try:
+            return datetime.date(2000+yy, mm, 1).strftime("%b %Y")
+        except Exception:
+            pass
+    return ""
+
+# ---------------- encrypt ----------------
+def encrypt(plaintext, password, iters=150000):
+    salt=os.urandom(16); iv=os.urandom(12)
+    key=PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=iters).derive(password.encode())
+    ct=AESGCM(key).encrypt(iv, plaintext.encode(), None)
+    b64=lambda b: base64.b64encode(b).decode()
+    return {"v":1,"kdf":"PBKDF2-SHA256","iter":iters,"salt":b64(salt),"iv":b64(iv),"ct":b64(ct)}
+
+def main():
+    local = os.environ.get("SGSA_LOCAL_FILE")
+    if local:
+        xlsb = open(local,"rb").read(); fn = os.path.basename(local); mdate = ""
+    else:
+        xlsb, fn, mdate = fetch_xlsb_from_gmail()
+    tables = compute(xlsb)
+
+    data_hash = hashlib.sha256(json.dumps(tables, sort_keys=True).encode()).hexdigest()
+    old_hash = open(HASH_PATH).read().strip() if os.path.exists(HASH_PATH) else ""
+    if data_hash == old_hash:
+        print("No change in SGSA data — skipping."); return
+
+    ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+    payload = {
+        "updated_at": datetime.datetime.now(ist).strftime("%d %b %Y, %I:%M %p IST"),
+        "mail_date": mdate, "source_file": fn, "moc": moc_from_name(fn),
+        "tables": tables,
+    }
+    enc = encrypt(json.dumps(payload, ensure_ascii=False), os.environ["DATA_KEY"])
+    open(ENC_PATH,"w").write(json.dumps(enc))
+    open(HASH_PATH,"w").write(data_hash)
+    print(f"Updated SGSA ({fn}) — DC D+F+NUTS {tables['dc_dfn']['total']['sec_pct']}%, "
+          f"DC PP {tables['dc_pp']['total']['sec_pct']}%, OFM {tables['ofm']['total']['sec_pct']}%")
+
+if __name__ == "__main__":
+    main()
