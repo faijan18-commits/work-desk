@@ -89,7 +89,10 @@ def compute(xlsb_bytes):
     ofm = sg[sg["Channel"]=="OFM"]; orows = []
     for e, d in sorted(ofm.groupby("Emp Name"), key=lambda kv: -kv[1]["SEC TGT"].sum()):
         for g, gd in d.groupby("grp"):
-            a = row(agg(gd)); a.update(emp=e, group=g, is_tot=False); orows.append(a)
+            a = row(agg(gd)); a.update(emp=e, group=g, is_tot=False)
+            grs = [row({**agg(rd), "rs": str(rn).strip()}) for rn, rd in gd.groupby("RS Name")]
+            grs.sort(key=lambda z: -z["sec_tgt"]); a["rs"] = grs
+            orows.append(a)
         rs = [row({**agg(rd), "rs": str(rn).strip()}) for rn, rd in d.groupby("RS Name")]
         rs.sort(key=lambda z: -z["sec_tgt"])
         t = row(agg(d)); t.update(emp=e, group="Total", is_tot=True, rs=rs); orows.append(t)

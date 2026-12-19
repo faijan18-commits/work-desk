@@ -176,6 +176,9 @@
   table.sgt td.b{font-weight:800}
   .exp{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:5px;background:var(--blue-l);color:var(--blue-d);font-weight:800;font-size:13px;cursor:pointer;line-height:1}
   table.sgt td.detc{position:sticky;left:0;padding:0;background:#f7f9fc;border-bottom:1px solid #e6e9f0}
+  table.sgt tr.rsr td{background:#eef3fb;font-size:10px;color:#51627e;padding-top:4px;padding-bottom:4px}
+  table.sgt tr.rsr td.l{background:#eef3fb;padding-left:20px;color:#1f3864;font-weight:600}
+  table.sgt tr.rsr td.lg{background:#eef3fb}
   .rsdet{width:86vw;max-width:560px;padding:8px 10px;box-sizing:border-box}
   .rsrow{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:11.5px;color:var(--ink);padding:4px 0;border-bottom:1px dashed #e6e9f0}
   .rsrow:last-child{border-bottom:none}
@@ -1068,7 +1071,20 @@ async function decryptEnc(obj, password){
 function sgLakh(v){ return '\u20b9'+Number(v||0).toLocaleString('en-IN',{minimumFractionDigits:1,maximumFractionDigits:1})+'L'; }
 function sgAch(p){ p=Number(p||0); const c=p>=70?'var(--green)':p>=40?'var(--amber)':'var(--red)'; return '<b style="color:'+c+'">'+p+'%</b>'; }
 function sgNavy(p){ return '<b style="color:#1f3864">'+Number(p||0)+'%</b>'; }
-function sgToggle(el){ const tr=el.closest('tr'); const det=tr.nextElementSibling; if(det&&det.classList.contains('det')){ const show=det.style.display==='none'; det.style.display=show?'':'none'; el.textContent=show?'\u2212':'+'; } }
+function sgToggle(el){ const tr=el.closest('tr'); let n=tr.nextElementSibling, show=null; while(n&&n.classList.contains('det')){ if(show===null) show=(n.style.display==='none'); n.style.display=show?'':'none'; n=n.nextElementSibling; } el.textContent=show?'\u2212':'+'; }
+function rsRowsDc(list){
+  return list.map(z=>'<tr class="det rsr" style="display:none">'
+    +'<td class="l rssub">\u21b3 '+esc(z.rs)+'</td>'
+    +'<td>'+sgLakh(z.pri_tgt)+'</td><td>'+sgLakh(z.pri_ach)+'</td><td>'+sgAch(z.pri_pct)+'</td>'
+    +'<td>'+sgLakh(z.sec_tgt)+'</td><td>'+sgLakh(z.sec_ach)+'</td><td>'+sgAch(z.sec_pct)+'</td>'
+    +'<td>'+sgLakh(z.yest)+'</td><td>'+sgNavy(z.yest_pct)+'</td></tr>').join('');
+}
+function rsRowsOfm(list){
+  return list.map(z=>'<tr class="det rsr" style="display:none">'
+    +'<td class="l rssub">\u21b3 '+esc(z.rs)+'</td><td class="lg"></td>'
+    +'<td>'+sgLakh(z.sec_tgt)+'</td><td>'+sgLakh(z.sec_ach)+'</td><td>'+sgAch(z.sec_pct)+'</td>'
+    +'<td>'+sgLakh(z.yest)+'</td><td>'+sgNavy(z.yest_pct)+'</td></tr>').join('');
+}
 function miniRs(list,hasPri){
   return '<div class="rsdet">'+list.map(z=>'<div class="rsrow"><span class="rsn">'+esc(z.rs)+'</span>'
     +(hasPri?'<span>Pri '+sgAch(z.pri_pct)+'</span>':'')
@@ -1083,7 +1099,7 @@ function sgDcTable(title,t){
     +'<td>'+sgLakh(x.pri_tgt)+'</td><td class="b">'+sgLakh(x.pri_ach)+'</td><td>'+sgAch(x.pri_pct)+'</td>'
     +'<td>'+sgLakh(x.sec_tgt)+'</td><td class="b">'+sgLakh(x.sec_ach)+'</td><td>'+sgAch(x.sec_pct)+'</td>'
     +'<td>'+sgLakh(x.yest)+'</td><td>'+sgNavy(x.yest_pct)+'</td></tr>'
-    +(hr?'<tr class="det" style="display:none"><td class="detc" colspan="9">'+miniRs(x.rs,true)+'</td></tr>':'');
+    +(hr?rsRowsDc(x.rs):'');
   }).join('');
   const g=t.total;
   const tot='<tr class="gt"><td class="l">SGSA GRAND TOTAL</td>'
@@ -1097,12 +1113,12 @@ function sgDcTable(title,t){
 }
 function sgOfmTable(title,t){
   const r=t.rows.map(x=>{
-    const hr=x.is_tot&&x.rs&&x.rs.length;
+    const hr=x.rs&&x.rs.length;
     return '<tr class="'+(x.is_tot?'et':'')+'">'
     +'<td class="l">'+(hr?'<span class="exp" onclick="sgToggle(this)">+</span> ':'')+esc(x.emp)+'</td><td class="lg">'+esc(x.group)+'</td>'
     +'<td>'+sgLakh(x.sec_tgt)+'</td><td class="b">'+sgLakh(x.sec_ach)+'</td><td>'+sgAch(x.sec_pct)+'</td>'
     +'<td>'+sgLakh(x.yest)+'</td><td>'+sgNavy(x.yest_pct)+'</td></tr>'
-    +(hr?'<tr class="det" style="display:none"><td class="detc" colspan="7">'+miniRs(x.rs,false)+'</td></tr>':'');
+    +(hr?rsRowsOfm(x.rs):'');
   }).join('');
   const g=t.total;
   const tot='<tr class="gt"><td class="l">OFM GRAND TOTAL</td><td></td>'
