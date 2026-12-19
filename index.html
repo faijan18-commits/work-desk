@@ -1035,7 +1035,11 @@ async function doInstall(){
   deferredPrompt=null;
 }
 if('serviceWorker' in navigator){
-  try{ navigator.serviceWorker.register('sw.js').catch(()=>{}); }catch(e){}
+  try{
+    navigator.serviceWorker.register('sw.js').catch(()=>{});
+    let _refreshing=false;
+    navigator.serviceWorker.addEventListener('controllerchange',()=>{ if(_refreshing)return; _refreshing=true; location.reload(); });
+  }catch(e){}
 }
 
 /* ---------- init ---------- */
