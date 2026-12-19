@@ -185,6 +185,13 @@
   .rsrow:last-child{border-bottom:none}
   .rsrow .rsn{font-weight:700;color:#1f3864;min-width:84px}
   .rsrow .rsy{color:var(--muted)}
+  .card.tap{cursor:pointer}
+  .ocard{padding:12px 13px}
+  .ocard .orow{display:flex;align-items:flex-start;gap:8px}
+  .osub{font-size:12px;color:var(--ink);margin-top:5px;word-break:break-word}
+  .ometrics{display:flex;gap:14px;font-size:11.5px;color:var(--muted);margin-top:6px;align-items:center;flex-wrap:wrap}
+  .otrend{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}
+  .mut{color:var(--muted)}
 </style>
 </head>
 <body>
@@ -242,6 +249,11 @@
 
   <!-- MORE -->
   <section class="view" id="v-more">
+    <h2 class="sec">Field data</h2>
+    <div class="card tap" onclick="go('outlets')">
+      <p class="ttl">🏪 Outlets & Coverage</p>
+      <p class="sub">Outlet lookup & sales trend, salesman & beat coverage, gaps, territory trends.</p>
+    </div>
     <h2 class="sec">Data & Backup</h2>
     <div class="card">
       <p class="ttl">Backup your data</p>
@@ -266,7 +278,13 @@
       📧 <a href="mailto:faijan.labs@gmail.com">faijan.labs@gmail.com</a><br>
       📱 <a href="tel:+919978855728">+91 99788 55728</a>
     </div>
-    <div class="ver">My Work Desk · v2.1 (web)</div>
+    <div class="ver">My Work Desk · v2.2 (web)</div>
+  </section>
+
+  <!-- OUTLETS -->
+  <section class="view" id="v-outlets">
+    <h2 class="sec">Outlets & Coverage</h2>
+    <div id="outletsBody"></div>
   </section>
 </main>
 
@@ -301,6 +319,7 @@ let DB = load();
 let cur = 'home';
 let filter = { targets:'PRP', prospects:'All', team:'All', todos:'Open' };
 let sgsaMode='sec';
+let covMode='find',covRS='All',covQuery='';
 
 function load(){
   try{
@@ -331,7 +350,7 @@ function go(v){
   cur=v; bulkNote='';
   document.querySelectorAll('.view').forEach(s=>s.classList.toggle('active', s.id==='v-'+v));
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on', b.dataset.view===v));
-  document.getElementById('fab').style.display = (v==='home'||v==='more'||v==='sgsa') ? 'none':'flex';
+  document.getElementById('fab').style.display = (v==='home'||v==='more'||v==='sgsa'||v==='outlets') ? 'none':'flex';
   window.scrollTo(0,0);
   render();
 }
@@ -849,6 +868,7 @@ function render(){
   else if(cur==='team') renderTeam();
   else if(cur==='sgsa') renderSgsa();
   else if(cur==='todo') renderTodo();
+  else if(cur==='outlets') renderOutlets();
 }
 
 /* ============================================================
@@ -1328,6 +1348,127 @@ async function loadQoc(content, key){
   const man=localStorage.getItem('mwd_qoc_manual');
   if(man){ try{ content.innerHTML=renderQocData(JSON.parse(man)); return; }catch(e){} }
   content.innerHTML='<div class="card"><p class="ttl">No QOC data yet</p><p class="sub">Part A appears here automatically once your QOC files or daily report reach the cloud. If your PC was off, just upload the QOC files from this phone.</p><div class="rowbtns"><button class="btn btn-primary btn-block" onclick="qocUpload()">\u2b06 Upload QOC files</button></div><div class="rowbtns"><button class="btn btn-line btn-sm" onclick="renderSgsa()">\u21bb Try again</button><button class="btn btn-line btn-sm" onclick="sgsaForget()">Change password</button></div></div>';
+}
+
+/* ===================== OUTLETS & COVERAGE ===================== */
+function covSpark(arr,w,h){
+  if(!arr||!arr.length) return '';
+  const mx=Math.max.apply(null,arr.concat([0.0001])), mn=Math.min.apply(null,arr.concat([0]));
+  const rng=(mx-mn)||1, n=arr.length;
+  const pts=arr.map((v,i)=>((n>1?i/(n-1):0)*w).toFixed(1)+','+(h-((v-mn)/rng)*h).toFixed(1)).join(' ');
+  const up=arr[n-1]>=arr[0];
+  return '<svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" preserveAspectRatio="none"><polyline points="'+pts+'" fill="none" stroke="'+(up?'#0e9f6e':'#e02424')+'" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+}
+function renderOutlets(){ if(window.__COV) covRender(); else covLoad(); }
+async function covLoad(){
+  const body=document.getElementById('outletsBody'); if(!body) return;
+  body.innerHTML='<div class="card"><p class="quiet">Loading coverage\u2026</p></div>';
+  const key=localStorage.getItem('mwd_sgsa_key');
+  try{ const res=await fetch('coverage.enc?t='+Date.now(),{cache:'no-store'}); if(!res.ok) throw 0; const enc=await res.json();
+    if(!key){ covEmpty('locked'); return; }
+    window.__COV=JSON.parse(await decryptEnc(enc,key)); covRender(); return; }
+  catch(e){ covEmpty(); }
+}
+function covEmpty(state){
+  const body=document.getElementById('outletsBody'); if(!body) return;
+  body.innerHTML='<div class="card"><p class="ttl">No coverage data yet</p><p class="sub">'
+   +(state==='locked'?'Enter your data password (same as SGSA) first to unlock the cloud copy, or upload the file below.':'Your coverage file isn\u2019t in the cloud yet. Upload <b>coverage.json</b> from your PC to see everything on this phone now \u2014 or email it to faijan.labs for auto-load.')
+   +'</p><div class="rowbtns"><button class="btn btn-primary btn-block" onclick="covUpload()">\u2b06 Upload coverage.json</button></div>'
+   +'<div class="rowbtns"><button class="btn btn-line btn-sm" onclick="renderOutlets()">\u21bb Try cloud again</button></div></div>';
+}
+function covUpload(){
+  const inp=document.createElement('input'); inp.type='file'; inp.accept='.json,application/json';
+  inp.onchange=async e=>{ const f=e.target.files[0]; if(!f) return;
+    try{ window.__COV=JSON.parse(await f.text()); covRender(); }
+    catch(err){ alert('Could not read that file: '+(err&&err.message||err)); } };
+  inp.click();
+}
+function covRender(){
+  const body=document.getElementById('outletsBody'); if(!body) return;
+  const c=window.__COV, k=c.counts||{};
+  const modes=[['find','Find'],['sm','Salesmen'],['gaps','Gaps'],['trend','Trends']];
+  body.innerHTML='<div class="card" style="background:linear-gradient(135deg,#0f3d8f,#0a2a63);border:none;color:#fff;margin-bottom:10px">'
+    +'<p class="ttl" style="color:#fff">Outlets & Coverage</p>'
+    +'<p class="sub" style="color:rgba(255,255,255,.85)">'+(k.outlets||0).toLocaleString('en-IN')+' outlets \u00b7 '+(k.salesmen||0)+' salesmen \u00b7 '+(k.rsp||0)+' RSP \u00b7 '+(k.unmapped||0)+' unmapped</p>'
+    +'<p class="sub" style="color:rgba(255,255,255,.7);margin-top:4px">Updated '+esc(c.generated||'')+'</p></div>'
+    +'<div class="chips sgmode">'+modes.map(m=>'<button class="'+(covMode===m[0]?'on':'')+'" onclick="covMode=\''+m[0]+'\';covRender()">'+m[1]+'</button>').join('')+'</div>'
+    +'<div id="covCtrl"></div><div id="covList"></div>';
+  covControls(); covFillList();
+}
+function covRSchips(){
+  const rss=['All'].concat(Object.keys(window.__COV.rs||{}));
+  return '<div class="chips">'+rss.map(r=>'<button class="'+(covRS===r?'on':'')+'" onclick="covRS=\''+r+'\';covControls();covFillList()">'+r+'</button>').join('')+'</div>';
+}
+function covControls(){
+  const el=document.getElementById('covCtrl'); if(!el) return;
+  const box=p=>'<div class="card" style="padding:10px;margin-bottom:8px"><input id="covQ" placeholder="'+p+'" value="'+esc(covQuery||'')+'" oninput="covQuery=this.value;clearTimeout(window.__cvt);window.__cvt=setTimeout(covFillList,220)"></div>';
+  if(covMode==='find') el.innerHTML=box('Search outlet name / code / address')+covRSchips();
+  else if(covMode==='sm') el.innerHTML=covRSchips();
+  else if(covMode==='gaps') el.innerHTML=box('Search unmapped outlet');
+  else el.innerHTML='';
+}
+function covFillList(){
+  const el=document.getElementById('covList'); if(!el) return;
+  el.innerHTML = covMode==='find'?covFind() : covMode==='sm'?covSM() : covMode==='gaps'?covGaps() : covTrend();
+}
+function covOutletCard(o){
+  const sp=o.split||{}, tot=((sp.Dets||0)+(sp.PP||0)+(sp.Foods||0)+(sp.Other||0))||1, pc=x=>Math.round((x||0)/tot*100);
+  const maps='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent((o.n||'')+' '+(o.addr||''));
+  const sm=(o.sms&&o.sms.length)?o.sms.map(s=>esc(s.n)+(s.r==='RSP'?' (RSP)':'')).join(', '):'<span style="color:var(--red)">Unmapped</span>';
+  return '<div class="card ocard"><div class="orow"><div style="flex:1;min-width:0">'
+    +'<p class="ttl" style="margin:0">'+esc(o.n)+'</p>'
+    +'<p class="sub" style="margin:2px 0 0">'+esc(o.rs)+' \u00b7 '+esc(o.ch||'\u2014')+(o.cls?' \u00b7 '+esc(o.cls):'')+'</p></div>'
+    +'<div style="text-align:right"><div style="font-weight:800;color:var(--blue-d)">\u20b9'+o.l3+'L</div><div class="mut" style="font-size:10px">L3M avg</div></div></div>'
+    +'<div class="osub">\ud83d\udc64 '+sm+'</div>'
+    +'<div class="osub">\ud83d\uddfa\ufe0f '+(o.beats.map(esc).join(', ')||'\u2014')+(o.days&&o.days.length?' \u00b7 '+o.days.join('/'):'')+'</div>'
+    +'<div class="ometrics"><span>UBC '+o.ubc+'</span><span><b style="color:#2563eb">D '+pc(sp.Dets)+'%</b> &nbsp;<b style="color:#db2777">P '+pc(sp.PP)+'%</b> &nbsp;<b style="color:#059669">F '+pc(sp.Foods)+'%</b></span></div>'
+    +'<div class="otrend">'+covSpark(o.tr,120,26)+'<a class="btn btn-sm btn-line" href="'+maps+'" target="_blank" rel="noopener">Map</a></div></div>';
+}
+function covFind(){
+  const q=(covQuery||'').toLowerCase().trim(); let list=window.__COV.outlets;
+  if(covRS!=='All') list=list.filter(o=>o.rs===covRS);
+  if(q) list=list.filter(o=>(o.n||'').toLowerCase().includes(q)||(o.h||'').toLowerCase().includes(q)||(o.addr||'').toLowerCase().includes(q));
+  else list=list.slice().sort((a,b)=>b.l3-a.l3);
+  const total=list.length, show=list.slice(0,60);
+  return '<p class="mut" style="padding:2px 2px 8px">'+total.toLocaleString('en-IN')+' outlets'+(q?' match':' (top by L3M)')+(total>60?' \u00b7 first 60':'')+'</p>'+show.map(covOutletCard).join('');
+}
+function covSM(){
+  let list=window.__COV.salesmen||[];
+  if(covRS!=='All') list=list.filter(s=>s.rs===covRS);
+  const ser=(window.__COV.agg||{}).salesmen_series||{}, labs=(window.__COV.agg||{}).cube_months||[];
+  const card=s=>{
+    const sd=ser[s.rs+'|'+s.code]||{}, arr=labs.map(l=>sd[l]||0);
+    const days=Object.keys(s.days||{}).sort().map(d=>d+':'+s.days[d]).join('  ');
+    return '<div class="card ocard"><div class="orow"><div style="flex:1;min-width:0">'
+      +'<p class="ttl" style="margin:0">'+esc(s.name)+(s.role==='RSP'?' <span class="mut">(RSP)</span>':'')+'</p>'
+      +'<p class="sub" style="margin:2px 0 0">'+esc(s.rs)+' \u00b7 '+s.outlets+' outlets \u00b7 '+s.beats+' beats</p></div>'
+      +'<div style="text-align:right"><div style="font-weight:800;color:var(--blue-d)">\u20b9'+s.l3+'L</div><div class="mut" style="font-size:10px">L3M</div></div></div>'
+      +'<div class="osub">\ud83d\udcc5 '+(days||'\u2014')+'</div>'
+      +(arr.some(x=>x)?'<div class="otrend">'+covSpark(arr,150,26)+'</div>':'')+'</div>';
+  };
+  return '<p class="mut" style="padding:2px 2px 8px">'+list.length+' salesmen / RSPs \u00b7 by L3M sales</p>'+list.map(card).join('');
+}
+function covGaps(){
+  const q=(covQuery||'').toLowerCase().trim(); let list=window.__COV.gaps||[];
+  if(q) list=list.filter(o=>(o.n||'').toLowerCase().includes(q)||(o.h||'').toLowerCase().includes(q));
+  return '<div class="card" style="background:#fff6f6;border-color:#f3c9c9"><p class="ttl" style="color:#c0392b">'+(window.__COV.counts.unmapped||0)+' outlets with no salesman</p><p class="sub">In the party master but not tagged to any salesman in the beat utility \u2014 real coverage gaps.</p></div>'
+    +'<p class="mut" style="padding:2px 2px 8px">'+list.length+' shown'+(list.length>150?' (first 150)':'')+'</p>'
+    +list.slice(0,150).map(o=>'<div class="card ocard"><p class="ttl" style="margin:0">'+esc(o.n)+'</p><p class="sub" style="margin:2px 0 0">'+esc(o.rs)+' \u00b7 '+(o.beats.map(esc).join(', ')||'no beat')+'</p></div>').join('');
+}
+function covTrend(){
+  const a=window.__COV.agg||{}, labs=a.months_all||[], rsk=Object.keys(a.rs_series||{});
+  if(!labs.length) return '<div class="card"><p class="sub">No aggregate trend in this file.</p></div>';
+  const comb=labs.map((_,i)=>rsk.reduce((s,rs)=>s+(a.rs_series[rs][i]||0),0));
+  let h='<div class="card"><p class="ttl">Territory \u2014 secondary sales (\u20b9 Lakh)</p><div style="margin:8px 0">'+covSpark(comb,300,48)+'</div>'
+    +'<p class="mut">'+labs[0]+' \u2192 '+labs[labs.length-1]+' \u00b7 now \u20b9'+Math.round(comb[comb.length-1])+'L \u00b7 3M avg \u20b9'+Math.round(comb.slice(-3).reduce((x,y)=>x+y,0)/3)+'L</p></div>';
+  for(const rs of rsk){ const ser=a.rs_series[rs];
+    h+='<div class="card ocard"><div class="orow"><div style="flex:1"><p class="ttl" style="margin:0">'+rs+'</p>'
+      +'<p class="sub" style="margin:2px 0 0">now \u20b9'+Math.round(ser[ser.length-1])+'L \u00b7 3M avg \u20b9'+Math.round(ser.slice(-3).reduce((x,y)=>x+y,0)/3)+'L</p></div></div>'
+      +'<div class="otrend">'+covSpark(ser,160,30)+'</div></div>';
+  }
+  const ch=a.channels||{}, ent=Object.keys(ch).map(n=>[n,ch[n]]).sort((x,y)=>y[1]-x[1]), mx=Math.max.apply(null,ent.map(e=>e[1]).concat([1]));
+  if(ent.length) h+='<h2 class="sec">Channel mix (latest month)</h2><div class="card">'+ent.map(e=>'<div style="margin:6px 0"><div style="display:flex;justify-content:space-between;font-size:12px"><span>'+esc(e[0])+'</span><span class="mut">\u20b9'+Math.round(e[1])+'L</span></div><div style="height:7px;background:#eef2f7;border-radius:4px;overflow:hidden;margin-top:2px"><div style="height:100%;width:'+Math.round(e[1]/mx*100)+'%;background:var(--blue-d)"></div></div></div>').join('')+'</div>';
+  return h;
 }
 
 /* ---------- PWA install ---------- */

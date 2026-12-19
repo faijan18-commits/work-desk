@@ -50,14 +50,22 @@ jobs:
           DATA_KEY: ${{ secrets.DATA_KEY }}
         run: python scripts/update_qoc.py
 
+      - name: Build Coverage (Outlets)
+        continue-on-error: true
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          DATA_KEY: ${{ secrets.DATA_KEY }}
+        run: python scripts/update_coverage.py
+
       - name: Commit if changed
         run: |
           git config user.name "sgsa-bot"
           git config user.email "sgsa-bot@users.noreply.github.com"
-          git add sgsa.enc sgsa.hash mis.enc mis.hash qoc.enc qoc.hash 2>/dev/null || true
+          git add sgsa.enc sgsa.hash mis.enc mis.hash qoc.enc qoc.hash coverage.enc coverage.hash 2>/dev/null || true
           if git diff --cached --quiet; then
             echo "No change to publish."
           else
-            git commit -m "Update SGSA + MIS + QOC data"
+            git commit -m "Update SGSA + MIS + QOC + Coverage data"
             git push
           fi
