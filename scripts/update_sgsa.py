@@ -78,14 +78,21 @@ def compute(xlsb_bytes):
     tables = {}
     for key, g in [("dc_dfn","D+F+NUTS"), ("dc_pp","PP")]:
         sub = sg[(sg["Channel"]=="DC") & (sg["grp"]==g)]
-        rows = [row({**agg(d), "emp": e}) for e, d in sub.groupby("Emp Name")]
+        rows = []
+        for e, d in sub.groupby("Emp Name"):
+            r = row({**agg(d), "emp": e})
+            rs = [row({**agg(rd), "rs": str(rn).strip()}) for rn, rd in d.groupby("RS Name")]
+            rs.sort(key=lambda z: -z["sec_tgt"]); r["rs"] = rs
+            rows.append(r)
         rows.sort(key=lambda r: -r["sec_tgt"])
         tables[key] = {"rows": rows, "total": row(agg(sub))}
     ofm = sg[sg["Channel"]=="OFM"]; orows = []
     for e, d in sorted(ofm.groupby("Emp Name"), key=lambda kv: -kv[1]["SEC TGT"].sum()):
         for g, gd in d.groupby("grp"):
             a = row(agg(gd)); a.update(emp=e, group=g, is_tot=False); orows.append(a)
-        t = row(agg(d)); t.update(emp=e, group="Total", is_tot=True); orows.append(t)
+        rs = [row({**agg(rd), "rs": str(rn).strip()}) for rn, rd in d.groupby("RS Name")]
+        rs.sort(key=lambda z: -z["sec_tgt"])
+        t = row(agg(d)); t.update(emp=e, group="Total", is_tot=True, rs=rs); orows.append(t)
     tables["ofm"] = {"rows": orows, "total": row(agg(ofm))}
     return tables
 

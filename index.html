@@ -152,16 +152,27 @@
   .sh3{background:var(--amber)}.sh4{background:var(--blue)}.sh5{background:var(--green)}
   /* SGSA tables */
   .sgwrap{overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:16px}
-  table.sgt{border-collapse:collapse;width:100%;font-size:12.5px;min-width:440px}
-  table.sgt th{background:#1f3864;color:#fff;font-weight:700;padding:8px 9px;text-align:right;white-space:nowrap;font-size:10.5px;letter-spacing:.2px}
-  table.sgt th.l,table.sgt td.l{text-align:left}
-  table.sgt td{padding:8px 9px;text-align:right;white-space:nowrap;border-bottom:1px solid #eef0f4;color:var(--ink)}
-  table.sgt td.l{font-weight:600}
+  table.sgt{border-collapse:collapse;width:100%;font-size:11px;min-width:500px}
+  table.sgt th{background:#1f3864;color:#fff;font-weight:700;padding:6px 7px;text-align:right;white-space:nowrap;font-size:9.5px;letter-spacing:.2px}
+  table.sgt th.l,table.sgt td.l{text-align:left;position:sticky;left:0;z-index:2;max-width:118px;overflow:hidden;text-overflow:ellipsis;box-shadow:1px 0 0 #e6e9f0}
+  table.sgt td.l{background:#fff;font-weight:600}
+  table.sgt th.l{background:#1f3864}
+  table.sgt td.lg,table.sgt th.lg{text-align:left}
+  table.sgt td{padding:6px 7px;text-align:right;white-space:nowrap;border-bottom:1px solid #eef0f4;color:var(--ink)}
   table.sgt tr.gt td{background:#eef1f8;font-weight:800;color:#1f3864}
+  table.sgt tr.gt td.l{background:#eef1f8}
   table.sgt tr.et td{background:#f6f8fc;font-weight:700}
-  table.sgt2{min-width:700px}
+  table.sgt tr.et td.l{background:#f6f8fc}
+  table.sgt2{min-width:560px}
   table.sgt2 th{text-align:center;border:1px solid #38508a}
   table.sgt td.b{font-weight:800}
+  .exp{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:5px;background:var(--blue-l);color:var(--blue-d);font-weight:800;font-size:13px;cursor:pointer;line-height:1}
+  table.sgt td.detc{position:sticky;left:0;padding:0;background:#f7f9fc;border-bottom:1px solid #e6e9f0}
+  .rsdet{width:86vw;max-width:560px;padding:8px 10px;box-sizing:border-box}
+  .rsrow{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:11.5px;color:var(--ink);padding:4px 0;border-bottom:1px dashed #e6e9f0}
+  .rsrow:last-child{border-bottom:none}
+  .rsrow .rsn{font-weight:700;color:#1f3864;min-width:84px}
+  .rsrow .rsy{color:var(--muted)}
 </style>
 </head>
 <body>
@@ -319,13 +330,13 @@ function renderHeader(){
    ============================================================ */
 function renderHome(){
   const prospectsDue = DB.prospects.filter(p=>{ const df=dayDiff(p.nextVisit); return df!==null && df<=0 && !['Converted','Dropped'].includes(p.status); }).length;
-  const hot = DB.prospects.filter(p=>p.status==='Hot').length;
+  const inTalks = DB.prospects.filter(p=>p.status==='In Talks').length;
   const workToday = DB.team.filter(t=>t.workToday).length;
   const prp = computeBoard('PRP');
   const tilesEl = document.getElementById('homeTiles');
   tilesEl.innerHTML = `
     <div class="tile accent"><div class="n">${prospectsDue}</div><div class="l">Prospects to meet (due/overdue)</div></div>
-    <div class="tile"><div class="n">${hot}</div><div class="l">Hot prospects</div></div>
+    <div class="tile"><div class="n">${inTalks}</div><div class="l">In talks</div></div>
     <div class="tile"><div class="n">${prp.total.toFixed(1)}<span style="font-size:13px;color:var(--muted)">/5</span></div><div class="l">PRP score now</div></div>
     <div class="tile"><div class="n">${workToday}</div><div class="l">Team to work with today</div></div>`;
 
@@ -545,13 +556,15 @@ function openSlabs(){
 /* ============================================================
    PROSPECTS (RS prospect list)
    ============================================================ */
-const P_STATUS = ['New','In Talks','Hot','Converted','Dropped'];
+const P_STATUS = ['New','In Talks','Converted','Dropped'];
+function waNum(p){ let d=String(p||'').replace(/\D/g,''); if(d.length===10) d='91'+d; else if(d.length===11&&d[0]==='0') d='91'+d.slice(1); return d; }
 function statusPill(s){ const m={New:'p-grey','In Talks':'p-amber',Hot:'p-red',Converted:'p-green',Dropped:'p-grey'};
   return `<span class="pill ${m[s]||'p-grey'}"><span class="dot"></span>${esc(s||'New')}</span>`; }
 function renderProspects(){
   const chips=['All',...P_STATUS];
+  const pcount=s=> s==='All'?DB.prospects.length:DB.prospects.filter(p=>p.status===s).length;
   document.getElementById('prospectChips').innerHTML = chips.map(c=>
-    `<button class="${filter.prospects===c?'on':''}" onclick="setFilter('prospects','${c}')">${c}</button>`).join('');
+    `<button class="${filter.prospects===c?'on':''}" onclick="setFilter('prospects','${c}')">${c} <span style="opacity:.55">${pcount(c)}</span></button>`).join('');
   let list = DB.prospects.slice();
   if(filter.prospects!=='All') list=list.filter(p=>p.status===filter.prospects);
   list.sort((a,b)=>(a.nextVisit||'9999').localeCompare(b.nextVisit||'9999'));
@@ -579,6 +592,7 @@ function renderProspects(){
       </div>
       <div class="rowbtns">
         ${p.phone?`<a class="btn btn-sm btn-call" href="tel:${esc(p.phone)}" onclick="event.stopPropagation()">📞 Call</a>`:''}
+        ${p.phone?`<a class="btn btn-sm" style="background:#e7f8ee;color:#128c4b" href="https://wa.me/${waNum(p.phone)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">💬 WhatsApp</a>`:''}
         <button class="btn btn-sm btn-ghost" onclick="event.stopPropagation();markVisited('${p.id}')">✓ Met today</button>
       </div></div>`;
   }).join('');
@@ -811,12 +825,8 @@ function formProspect(id){
       <div><label>Area / location</label><input id="f_area" value="${esc(p.area||'')}" placeholder="Area"></div>
       <div><label>Phone</label><input id="f_phone" type="tel" inputmode="tel" value="${esc(p.phone||'')}" placeholder="Mobile"></div>
     </div>
-    <div class="two">
-      <div><label>Channel</label><input id="f_channel" value="${esc(p.channel||'')}" placeholder="Kirana / Wholesale / Chemist"></div>
-      <div><label>Potential ₹/month</label><input id="f_pot" type="number" inputmode="decimal" value="${p.potential||''}" placeholder="0"></div>
-    </div>
+    <label>Potential ₹/month</label><input id="f_pot" type="number" inputmode="decimal" value="${p.potential||''}" placeholder="0">
     <label>Status</label><div class="seg">${seg}</div>
-    <label>Next action</label><input id="f_act" value="${esc(p.nextAction||'')}" placeholder="e.g. Share margin working">
     <div class="two">
       <div><label>Next visit</label><input id="f_next" type="date" value="${esc(p.nextVisit||'')}"></div>
       <div><label>Last visit</label><input id="f_last" type="date" value="${esc(p.lastVisit||'')}"></div>
@@ -853,9 +863,9 @@ function saveProspect(id){
   if(!val('f_name')){ alert('Please add a name.'); return; }
   const o = id?DB.prospects.find(x=>x.id===id):{id:uid(),createdAt:today()};
   o.name=val('f_name'); o.firm=val('f_firm'); o.area=val('f_area'); o.phone=val('f_phone');
-  o.currentBiz=val('f_curbiz'); o.channel=val('f_channel'); o.potential=val('f_pot');
+  o.currentBiz=val('f_curbiz'); o.potential=val('f_pot');
   o.status=(document.querySelector('input[name=pstat]:checked')||{}).value||'New';
-  o.nextAction=val('f_act'); o.nextVisit=val('f_next'); o.lastVisit=val('f_last'); o.notes=val('f_notes');
+  o.nextVisit=val('f_next'); o.lastVisit=val('f_last'); o.notes=val('f_notes');
   const upd=val('f_upd'); if(upd) o.notes=(o.notes?o.notes+' | ':'')+fmtDate(today())+': '+upd;
   if(!id) DB.prospects.unshift(o);
   save(); closeSheet(); render();
@@ -976,12 +986,23 @@ async function decryptEnc(obj, password){
 function sgLakh(v){ return '\u20b9'+Number(v||0).toLocaleString('en-IN',{minimumFractionDigits:1,maximumFractionDigits:1})+'L'; }
 function sgAch(p){ p=Number(p||0); const c=p>=70?'var(--green)':p>=40?'var(--amber)':'var(--red)'; return '<b style="color:'+c+'">'+p+'%</b>'; }
 function sgNavy(p){ return '<b style="color:#1f3864">'+Number(p||0)+'%</b>'; }
+function sgToggle(el){ const tr=el.closest('tr'); const det=tr.nextElementSibling; if(det&&det.classList.contains('det')){ const show=det.style.display==='none'; det.style.display=show?'':'none'; el.textContent=show?'\u2212':'+'; } }
+function miniRs(list,hasPri){
+  return '<div class="rsdet">'+list.map(z=>'<div class="rsrow"><span class="rsn">'+esc(z.rs)+'</span>'
+    +(hasPri?'<span>Pri '+sgAch(z.pri_pct)+'</span>':'')
+    +'<span>Sec <b>'+sgLakh(z.sec_ach)+'</b> / '+sgLakh(z.sec_tgt)+' '+sgAch(z.sec_pct)+'</span>'
+    +'<span class="rsy">Day '+sgLakh(z.yest)+'</span></div>').join('')+'</div>';
+}
 function sgDcTable(title,t){
-  const r=t.rows.map(x=>'<tr>'
-    +'<td class="l">'+esc(x.emp)+'</td>'
+  const r=t.rows.map(x=>{
+    const hr=x.rs&&x.rs.length;
+    return '<tr>'
+    +'<td class="l">'+(hr?'<span class="exp" onclick="sgToggle(this)">+</span> ':'')+esc(x.emp)+'</td>'
     +'<td>'+sgLakh(x.pri_tgt)+'</td><td class="b">'+sgLakh(x.pri_ach)+'</td><td>'+sgAch(x.pri_pct)+'</td>'
     +'<td>'+sgLakh(x.sec_tgt)+'</td><td class="b">'+sgLakh(x.sec_ach)+'</td><td>'+sgAch(x.sec_pct)+'</td>'
-    +'<td>'+sgLakh(x.yest)+'</td><td>'+sgNavy(x.yest_pct)+'</td></tr>').join('');
+    +'<td>'+sgLakh(x.yest)+'</td><td>'+sgNavy(x.yest_pct)+'</td></tr>'
+    +(hr?'<tr class="det" style="display:none"><td class="detc" colspan="9">'+miniRs(x.rs,true)+'</td></tr>':'');
+  }).join('');
   const g=t.total;
   const tot='<tr class="gt"><td class="l">SGSA GRAND TOTAL</td>'
     +'<td>'+sgLakh(g.pri_tgt)+'</td><td>'+sgLakh(g.pri_ach)+'</td><td>'+sgAch(g.pri_pct)+'</td>'
@@ -989,21 +1010,25 @@ function sgDcTable(title,t){
     +'<td>'+sgLakh(g.yest)+'</td><td>'+sgNavy(g.yest_pct)+'</td></tr>';
   return '<h2 class="sec">'+title+'</h2><div class="card" style="padding:0;overflow:hidden"><div class="sgwrap"><table class="sgt sgt2">'
     +'<tr><th class="l" rowspan="2">Employee</th><th colspan="3">Primary</th><th colspan="3">Secondary</th><th colspan="2">Yesterday</th></tr>'
-    +'<tr><th>Target</th><th>Ach.</th><th>Ach%</th><th>Target</th><th>Ach.</th><th>Ach%</th><th>Sales</th><th>% Tgt</th></tr>'
+    +'<tr><th>Tgt</th><th>Ach</th><th>Ach%</th><th>Tgt</th><th>Ach</th><th>Ach%</th><th>Day</th><th>%</th></tr>'
     +r+tot+'</table></div></div>';
 }
 function sgOfmTable(title,t){
-  const r=t.rows.map(x=>'<tr class="'+(x.is_tot?'et':'')+'">'
-    +'<td class="l">'+esc(x.emp)+'</td><td class="l">'+esc(x.group)+'</td>'
+  const r=t.rows.map(x=>{
+    const hr=x.is_tot&&x.rs&&x.rs.length;
+    return '<tr class="'+(x.is_tot?'et':'')+'">'
+    +'<td class="l">'+(hr?'<span class="exp" onclick="sgToggle(this)">+</span> ':'')+esc(x.emp)+'</td><td class="lg">'+esc(x.group)+'</td>'
     +'<td>'+sgLakh(x.sec_tgt)+'</td><td class="b">'+sgLakh(x.sec_ach)+'</td><td>'+sgAch(x.sec_pct)+'</td>'
-    +'<td>'+sgLakh(x.yest)+'</td><td>'+sgNavy(x.yest_pct)+'</td></tr>').join('');
+    +'<td>'+sgLakh(x.yest)+'</td><td>'+sgNavy(x.yest_pct)+'</td></tr>'
+    +(hr?'<tr class="det" style="display:none"><td class="detc" colspan="7">'+miniRs(x.rs,false)+'</td></tr>':'');
+  }).join('');
   const g=t.total;
   const tot='<tr class="gt"><td class="l">OFM GRAND TOTAL</td><td></td>'
     +'<td>'+sgLakh(g.sec_tgt)+'</td><td>'+sgLakh(g.sec_ach)+'</td><td>'+sgAch(g.sec_pct)+'</td>'
     +'<td>'+sgLakh(g.yest)+'</td><td>'+sgNavy(g.yest_pct)+'</td></tr>';
   return '<h2 class="sec">'+title+'</h2><div class="card" style="padding:0;overflow:hidden"><div class="sgwrap"><table class="sgt sgt2">'
-    +'<tr><th class="l" rowspan="2">Employee</th><th class="l" rowspan="2">Grp</th><th colspan="3">Secondary</th><th colspan="2">Yesterday</th></tr>'
-    +'<tr><th>Target</th><th>Ach.</th><th>Ach%</th><th>Sales</th><th>% Tgt</th></tr>'
+    +'<tr><th class="l" rowspan="2">Employee</th><th class="lg" rowspan="2">Grp</th><th colspan="3">Secondary</th><th colspan="2">Yesterday</th></tr>'
+    +'<tr><th>Tgt</th><th>Ach</th><th>Ach%</th><th>Day</th><th>%</th></tr>'
     +r+tot+'</table></div></div>';
 }
 function renderSgsaData(d){
