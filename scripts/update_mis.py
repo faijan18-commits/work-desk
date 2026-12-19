@@ -21,7 +21,7 @@ ENC_PATH  = os.path.join(ROOT, "mis.enc")
 HASH_PATH = os.path.join(ROOT, "mis.hash")
 
 SHEET = "Compiled basedata"
-AREA="ASM_AREA_PC"; FF="FF"; RS="RS NAME"
+AREA="ASM_AREA_PC"; FF="FF"; RS="RS NAME"; RS_CODE="RS CODE"
 ECO_T="ECO TGT"; ECO_A="ECO ACH"; TA_T="TA TGT"; TA_A="TA ACH"
 S2_T="S2D N+1 TGT"; S2_A="S2D N+1 ACH"; MD_T="MD TA TGT"; MD_A="MD TA ACH"
 ME_T="ME Seatfill TGT"; ME_A="ME Seatfill Ach."; LY="UBC LY till dt."; CY="UBC CY till dt."
@@ -80,10 +80,12 @@ def compute(xlsx_bytes):
 
     pct = lambda a, t: round(a/t*100, 1) if t else 0.0
     def agg(d):
-        g = lambda c: round(float(d[c].sum()))
-        return dict(eco_t=g(ECO_T), eco_a=g(ECO_A), ta_t=g(TA_T), ta_a=g(TA_A),
-                    s2d_t=g(S2_T), s2d_a=g(S2_A), md_t=g(MD_T), md_a=g(MD_A),
-                    me_t=g(ME_T), me_a=g(ME_A), ubc_ly=g(LY), ubc_cy=g(CY))
+        g = lambda c: round(float(d[c].sum()))                  # additive: TA, MD TA, UBC
+        u = d.drop_duplicates(subset=[RS_CODE])                 # RS-level metrics: one row per RS
+        o = lambda c: round(float(u[c].sum()))                  # ECO, S2D, ME Seatfill (repeated per row)
+        return dict(eco_t=o(ECO_T), eco_a=o(ECO_A), ta_t=g(TA_T), ta_a=g(TA_A),
+                    s2d_t=o(S2_T), s2d_a=o(S2_A), md_t=g(MD_T), md_a=g(MD_A),
+                    me_t=o(ME_T), me_a=o(ME_A), ubc_ly=g(LY), ubc_cy=g(CY))
     def row(a):
         a["eco_p"]=pct(a["eco_a"],a["eco_t"]); a["ta_p"]=pct(a["ta_a"],a["ta_t"])
         a["s2d_p"]=pct(a["s2d_a"],a["s2d_t"]); a["md_p"]=pct(a["md_a"],a["md_t"])
