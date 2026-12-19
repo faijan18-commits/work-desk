@@ -159,6 +159,9 @@
   table.sgt td.l{font-weight:600}
   table.sgt tr.gt td{background:#eef1f8;font-weight:800;color:#1f3864}
   table.sgt tr.et td{background:#f6f8fc;font-weight:700}
+  table.sgt2{min-width:700px}
+  table.sgt2 th{text-align:center;border:1px solid #38508a}
+  table.sgt td.b{font-weight:800}
 </style>
 </head>
 <body>
@@ -971,29 +974,48 @@ async function decryptEnc(obj, password){
   return new TextDecoder().decode(pt);
 }
 function sgLakh(v){ return '\u20b9'+Number(v||0).toLocaleString('en-IN',{minimumFractionDigits:1,maximumFractionDigits:1})+'L'; }
-function sgPct(p){ p=Number(p||0); const c=p>=70?'var(--green)':p>=40?'var(--amber)':'var(--red)'; return '<b style="color:'+c+'">'+p+'%</b>'; }
+function sgAch(p){ p=Number(p||0); const c=p>=70?'var(--green)':p>=40?'var(--amber)':'var(--red)'; return '<b style="color:'+c+'">'+p+'%</b>'; }
+function sgNavy(p){ return '<b style="color:#1f3864">'+Number(p||0)+'%</b>'; }
 function sgDcTable(title,t){
-  let rows=t.rows.map(r=>'<tr><td class="l">'+esc(r.emp)+'</td><td>'+sgLakh(r.sec_ach)+'</td><td>'+sgLakh(r.sec_tgt)+'</td><td>'+sgPct(r.sec_pct)+'</td><td>'+sgPct(r.pri_pct)+'</td><td>'+sgLakh(r.yest)+'</td></tr>').join('');
+  const r=t.rows.map(x=>'<tr>'
+    +'<td class="l">'+esc(x.emp)+'</td>'
+    +'<td>'+sgLakh(x.pri_tgt)+'</td><td class="b">'+sgLakh(x.pri_ach)+'</td><td>'+sgAch(x.pri_pct)+'</td>'
+    +'<td>'+sgLakh(x.sec_tgt)+'</td><td class="b">'+sgLakh(x.sec_ach)+'</td><td>'+sgAch(x.sec_pct)+'</td>'
+    +'<td>'+sgLakh(x.yest)+'</td><td>'+sgNavy(x.yest_pct)+'</td></tr>').join('');
   const g=t.total;
-  rows+='<tr class="gt"><td class="l">SGSA TOTAL</td><td>'+sgLakh(g.sec_ach)+'</td><td>'+sgLakh(g.sec_tgt)+'</td><td>'+sgPct(g.sec_pct)+'</td><td>'+sgPct(g.pri_pct)+'</td><td>'+sgLakh(g.yest)+'</td></tr>';
-  return '<h2 class="sec">'+title+'</h2><div class="card" style="padding:0;overflow:hidden"><div class="sgwrap"><table class="sgt"><tr><th class="l">Employee</th><th>Sec Ach</th><th>Sec Tgt</th><th>Sec%</th><th>Pri%</th><th>Yest</th></tr>'+rows+'</table></div></div>';
+  const tot='<tr class="gt"><td class="l">SGSA GRAND TOTAL</td>'
+    +'<td>'+sgLakh(g.pri_tgt)+'</td><td>'+sgLakh(g.pri_ach)+'</td><td>'+sgAch(g.pri_pct)+'</td>'
+    +'<td>'+sgLakh(g.sec_tgt)+'</td><td>'+sgLakh(g.sec_ach)+'</td><td>'+sgAch(g.sec_pct)+'</td>'
+    +'<td>'+sgLakh(g.yest)+'</td><td>'+sgNavy(g.yest_pct)+'</td></tr>';
+  return '<h2 class="sec">'+title+'</h2><div class="card" style="padding:0;overflow:hidden"><div class="sgwrap"><table class="sgt sgt2">'
+    +'<tr><th class="l" rowspan="2">Employee</th><th colspan="3">Primary</th><th colspan="3">Secondary</th><th colspan="2">Yesterday</th></tr>'
+    +'<tr><th>Target</th><th>Ach.</th><th>Ach%</th><th>Target</th><th>Ach.</th><th>Ach%</th><th>Sales</th><th>% Tgt</th></tr>'
+    +r+tot+'</table></div></div>';
 }
 function sgOfmTable(title,t){
-  let rows=t.rows.map(r=>'<tr class="'+(r.is_tot?'et':'')+'"><td class="l">'+esc(r.emp)+'</td><td>'+esc(r.group)+'</td><td>'+sgLakh(r.sec_ach)+'</td><td>'+sgLakh(r.sec_tgt)+'</td><td>'+sgPct(r.sec_pct)+'</td><td>'+sgLakh(r.yest)+'</td></tr>').join('');
+  const r=t.rows.map(x=>'<tr class="'+(x.is_tot?'et':'')+'">'
+    +'<td class="l">'+esc(x.emp)+'</td><td class="l">'+esc(x.group)+'</td>'
+    +'<td>'+sgLakh(x.sec_tgt)+'</td><td class="b">'+sgLakh(x.sec_ach)+'</td><td>'+sgAch(x.sec_pct)+'</td>'
+    +'<td>'+sgLakh(x.yest)+'</td><td>'+sgNavy(x.yest_pct)+'</td></tr>').join('');
   const g=t.total;
-  rows+='<tr class="gt"><td class="l">OFM TOTAL</td><td></td><td>'+sgLakh(g.sec_ach)+'</td><td>'+sgLakh(g.sec_tgt)+'</td><td>'+sgPct(g.sec_pct)+'</td><td>'+sgLakh(g.yest)+'</td></tr>';
-  return '<h2 class="sec">'+title+'</h2><div class="card" style="padding:0;overflow:hidden"><div class="sgwrap"><table class="sgt"><tr><th class="l">Employee</th><th>Grp</th><th>Sec Ach</th><th>Sec Tgt</th><th>Sec%</th><th>Yest</th></tr>'+rows+'</table></div></div>';
+  const tot='<tr class="gt"><td class="l">OFM GRAND TOTAL</td><td></td>'
+    +'<td>'+sgLakh(g.sec_tgt)+'</td><td>'+sgLakh(g.sec_ach)+'</td><td>'+sgAch(g.sec_pct)+'</td>'
+    +'<td>'+sgLakh(g.yest)+'</td><td>'+sgNavy(g.yest_pct)+'</td></tr>';
+  return '<h2 class="sec">'+title+'</h2><div class="card" style="padding:0;overflow:hidden"><div class="sgwrap"><table class="sgt sgt2">'
+    +'<tr><th class="l" rowspan="2">Employee</th><th class="l" rowspan="2">Grp</th><th colspan="3">Secondary</th><th colspan="2">Yesterday</th></tr>'
+    +'<tr><th>Target</th><th>Ach.</th><th>Ach%</th><th>Sales</th><th>% Tgt</th></tr>'
+    +r+tot+'</table></div></div>';
 }
 function renderSgsaData(d){
   let h='<div class="card" style="background:linear-gradient(135deg,var(--blue),var(--blue-d));border:none;color:#fff">'
     +'<p class="ttl" style="color:#fff">SGSA FF \u2014 Secondary Tracker</p>'
-    +'<p class="sub" style="color:rgba(255,255,255,.85)">MOC '+esc(d.moc||'')+'</p>'
+    +'<p class="sub" style="color:rgba(255,255,255,.85)">MOC '+esc(d.moc||'')+' \u00b7 Area = SGSA \u00b7 \u20b9 Lakhs</p>'
     +'<div class="barlbl" style="color:rgba(255,255,255,.85);margin-top:10px"><span>Updated '+esc(d.updated_at||'')+'</span></div></div>';
   h+='<div class="rowbtns" style="margin:-2px 0 12px"><button class="btn btn-line btn-sm" onclick="renderSgsa()">\u21bb Refresh</button><button class="btn btn-line btn-sm" onclick="sgsaForget()">Change password</button></div>';
-  h+=sgDcTable('DC \u00b7 D+F+NUTS', d.tables.dc_dfn);
-  h+=sgDcTable('DC \u00b7 PP', d.tables.dc_pp);
-  h+=sgOfmTable('OFM (PP + D+F+NUTS)', d.tables.ofm);
-  h+='<p class="quiet" style="padding:6px 2px 2px">Green \u2265 70%, amber 40\u201370%, red < 40%. Figures in \u20b9 Lakhs. Yest = yesterday\u2019s secondary sales.</p>';
+  h+=sgDcTable('D+F+NUTS \u2014 DC Channel', d.tables.dc_dfn);
+  h+=sgDcTable('PP \u2014 DC Channel', d.tables.dc_pp);
+  h+=sgOfmTable('OFM Channel (PP + D+F+NUTS)', d.tables.ofm);
+  h+='<p class="quiet" style="padding:6px 2px 2px">Ach% colour: green \u2265 70, amber 40\u201370, red < 40. Yesterday = latest day secondary sales vs full-month target (navy). All figures in \u20b9 Lakhs.</p>';
   return h;
 }
 function sgsaUnlockForm(){
@@ -1011,7 +1033,7 @@ async function renderSgsa(){
   body.innerHTML='<div class="card"><p class="quiet">Loading latest SGSA data\u2026</p></div>';
   let enc;
   try{ const res=await fetch('sgsa.enc?t='+Date.now(), {cache:'no-store'}); if(!res.ok) throw new Error('nodata'); enc=await res.json(); }
-  catch(e){ body.innerHTML='<div class="card"><p class="ttl">No data yet</p><p class="sub">Waiting for the first Secondary Tracker update from the cloud job. Once your mail arrives and the job runs (within ~15 min), it shows here.</p><div class="rowbtns"><button class="btn btn-line btn-sm" onclick="renderSgsa()">\u21bb Try again</button><button class="btn btn-line btn-sm" onclick="sgsaForget()">Change password</button></div></div>'; return; }
+  catch(e){ body.innerHTML='<div class="card"><p class="ttl">No data yet</p><p class="sub">Waiting for the first Secondary Tracker update from the cloud job.</p><div class="rowbtns"><button class="btn btn-line btn-sm" onclick="renderSgsa()">\u21bb Try again</button><button class="btn btn-line btn-sm" onclick="sgsaForget()">Change password</button></div></div>'; return; }
   try{ const d=JSON.parse(await decryptEnc(enc, key)); body.innerHTML=renderSgsaData(d); }
   catch(e){ body.innerHTML='<div class="card"><p class="ttl">Could not unlock</p><p class="sub">That password does not match the data. Check it and try again.</p><div class="rowbtns"><button class="btn btn-primary btn-block" onclick="sgsaForget()">Enter password again</button></div></div>'; }
 }
