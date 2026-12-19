@@ -1160,6 +1160,14 @@ function miMini(list){
     +'<span class="rsy">UBC '+miNum(z.ubc_ly)+'\u2192'+miNum(z.ubc_cy)+' '+miGr(z.ubc_g)+'</span>'
     +'</div>').join('')+'</div>';
 }
+function rsRowsMis(list){
+  const c3=(t,a,p)=>'<td>'+miNum(t)+'</td><td>'+miNum(a)+'</td><td>'+sgAch(p)+'</td>';
+  return list.map(z=>'<tr class="det rsr" style="display:none">'
+    +'<td class="l rssub">\u21b3 '+esc(z.rs)+'</td>'
+    +c3(z.eco_t,z.eco_a,z.eco_p)+c3(z.ta_t,z.ta_a,z.ta_p)+c3(z.s2d_t,z.s2d_a,z.s2d_p)
+    +c3(z.md_t,z.md_a,z.md_p)+c3(z.me_t,z.me_a,z.me_p)
+    +'<td>'+miNum(z.ubc_ly)+'</td><td>'+miNum(z.ubc_cy)+'</td><td>'+miGr(z.ubc_g)+'</td></tr>').join('');
+}
 function misTable(title,t){
   const c3=(tg,ac,pc)=> '<td>'+miNum(tg)+'</td><td class="b">'+miNum(ac)+'</td><td>'+sgAch(pc)+'</td>';
   const r=t.rows.map(x=>{
@@ -1168,7 +1176,7 @@ function misTable(title,t){
     +c3(x.eco_t,x.eco_a,x.eco_p)+c3(x.ta_t,x.ta_a,x.ta_p)+c3(x.s2d_t,x.s2d_a,x.s2d_p)
     +c3(x.md_t,x.md_a,x.md_p)+c3(x.me_t,x.me_a,x.me_p)
     +'<td>'+miNum(x.ubc_ly)+'</td><td class="b">'+miNum(x.ubc_cy)+'</td><td>'+miGr(x.ubc_g)+'</td></tr>'
-    +(hr?'<tr class="det" style="display:none"><td class="detc" colspan="19">'+miMini(x.rs)+'</td></tr>':'');
+    +(hr?rsRowsMis(x.rs):'');
   }).join('');
   const g=t.total;
   const tot='<tr class="gt"><td class="l">SGSA '+esc(title)+' TOTAL</td>'
