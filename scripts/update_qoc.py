@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""
+My Work Desk — QOC dashboard updater (Part A of the daily report).
+Runs in GitHub Actions (cloud). Two input paths, tried in order:
+  Option B: the 6 LeverEDGE TSO QOC+ .xlsx files (2 per RS) emailed to faijan.labs.
+  Option A: the latest "HUL Daily Report" mail in faijan.labs (Part A parsed from it).
+Computes the QOC Part-A blocks, encrypts them with DATA_KEY, writes qoc.enc + qoc.hash.
+(Option C = manual upload inside the app; handled in the browser, not here.)
+
+Env vars:
+  GMAIL_USER, GMAIL_APP_PASSWORD  -> Gmail IMAP login (faijan.labs app password)
+  DATA_KEY                        -> password that locks/unlocks the data
+  QOC_LOCAL_DIR (optional)        -> folder of .xlsx files; skips IMAP (for testing Option B)
+  QOC_REPORT_FILE (optional)      -> a .txt of the report body; tests Option A
+"""
+import os, io, re, json, base64, hashlib, datetime, email, imaplib, glob
+import openpyxl
+from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ENC_PATH  = os.path.join(ROOT, "qoc.enc")
+HASH_PATH = os.path.join(ROOT, "qoc.hash")
+
+RS_NAMES = {"10C253": "Dhruva Enterprise", "101458": "Om Agencies", "10C711": "Confiance"}
+RS_ORDER = ["10C253", "101458", "10C711"]
+# Summary parameter -> (block key, display name, kind)
+BLOCKS = [
+    ("Sales",                 "sales",     "Sales",                    "money"),
+    ("Sales - MD",            "sales_md",  "Sales - MD",               "money"),
+    ("Total Assortment(TA)",  "ta",        "Total Assortment (TA)",    "count"),
+    ("MD-Total Assortment",   "md_ta",     "MD-Total Assortment",      "count"),
+    ("Launch Packs (IQ)",     "launch_iq", "Launch Packs (IQ)",        "count"),
+]
+ECO_PARAM, S2D_PARAM = "ECO", "Schedule to Delivery(S2D)"
+
+def pct(a, t):
+    return round(a / t * 100, 1) if t else 0.0
+
+# ---------------- Option B: read QOC .xlsx files ----------------
+def summary_totals(xbytes):
+    """Return {param: (tgt, ach)} for the 'Total' Wini channel, plus detected PLG."""
+    wb = openpyxl.load_workbook(io.BytesIO(xbytes), data_only=True)
+    s = wb["TSO QOC Summary"]
+    out = {}
+    for i in range(2, s.max_row + 1):
+        p = s.cell(i, 2).value; ch = s.cell(i, 3).value
+        if p is None: continue
+        if str(ch).strip() == "Total":
+            out[str(p).strip()] = (s.cell(i, 4).value or 0, s.cell(i, 5).value or 0)
+    # detect PP vs D+F+NUTS from the TA Detail PLG column
+    plg = "DFN"
+    try:
+        ta = wb["TA Detail"]
+        vals = {str(ta.cell(i, 5).value).strip().upper() for i in range(2, min(ta.max_row, 80) + 1) if ta.cell(i, 5).value}
+        if "PP" in vals and not (vals & {"DETS", "FNB", "HFD", "DF + NUTS"}): plg = "PP"
+    except Exception:
+        pass
+    return out, plg
+
+def compute_from_files(files):
+    """files: dict {(rs_code, 'PP'|'DFN'): summary_dict}"""
+    def val(code, plg, param):
+        d = files.get((code, plg))
+        if not d or param not in d: return (0.0, 0.0)
+        t, a = d[param]; return (float(t or 0), float(a or 0))
+    blocks = []
+    for param, key, name, kind in BLOCKS:
+        rows = []
+        for code in RS_ORDER:
+            ppt, ppa = val(code, "PP", param); dft, dfa = val(code, "DFN", param)
+            tt, ta_ = ppt + dft, ppa + dfa
+            rows.append(dict(rs=RS_NAMES[code],
+                pp_t=round(ppt), pp_a=round(ppa), pp_p=pct(ppa, ppt),
+                df_t=round(dft), df_a=round(dfa), df_p=pct(dfa, dft),
+                t_t=round(tt),  t_a=round(ta_), t_p=pct(ta_, tt)))
+        tot = dict(rs="GRAND TOTAL")
+        for k in ("pp_t","pp_a","df_t","df_a","t_t","t_a"):
+            tot[k] = sum(r[k] for r in rows)
+        tot["pp_p"]=pct(tot["pp_a"],tot["pp_t"]); tot["df_p"]=pct(tot["df_a"],tot["df_t"]); tot["t_p"]=pct(tot["t_a"],tot["t_t"])
+        blocks.append(dict(key=key, name=name, kind=kind, rows=rows, total=tot))
+    # ECO & S2D (RS-level; identical across a RS's two files)
+    erows = []
+    for code in RS_ORDER:
+        d = files.get((code, "PP")) or files.get((code, "DFN")) or {}
+        et, ea = d.get(ECO_PARAM, (0, 0)); st, sa = d.get(S2D_PARAM, (0, 0))
+        et, ea, st, sa = float(et or 0), float(ea or 0), float(st or 0), float(sa or 0)
+        erows.append(dict(rs=RS_NAMES[code], eco_t=round(et), eco_a=round(ea), eco_p=pct(ea, et),
+                          s2d_t=round(st), s2d_a=round(sa), s2d_p=pct(sa, st)))
+    etot = dict(rs="GRAND TOTAL")
+    for k in ("eco_t","eco_a","s2d_t","s2d_a"): etot[k]=sum(r[k] for r in erows)
+    etot["eco_p"]=pct(etot["eco_a"],etot["eco_t"]); etot["s2d_p"]=pct(etot["s2d_a"],etot["s2d_t"])
+    return {"blocks": blocks, "eco_s2d": {"rows": erows, "total": etot}}
+
+def gather_files_from_dir(d):
+    files = {}
+    for f in sorted(glob.glob(os.path.join(d, "*.xlsx"))):
+        m = re.search(r"LeverEDGE_([0-9A-Za-z]+)_", os.path.basename(f))
+        if not m: continue
+        code = m.group(1)
+        if code not in RS_NAMES: continue
+        summ, plg = summary_totals(open(f, "rb").read())
+        files[(code, plg)] = summ
+    return files
+
+def gather_files_from_gmail(M, days=20):
+    since = (datetime.date.today() - datetime.timedelta(days=days)).strftime("%d-%b-%Y")
+    typ, data = M.uid("SEARCH", None, f'(SINCE {since})')
+    uids = data[0].split() if typ == "OK" else []
+    files = {}; seen = {}
+    for uid in reversed(uids):  # newest first
+        typ, data = M.uid("FETCH", uid, "(RFC822)")
+        if typ != "OK" or not data or not data[0]: continue
+        msg = email.message_from_bytes(data[0][1])
+        for part in msg.walk():
+            fn = part.get_filename() or ""
+            if fn.lower().endswith(".xlsx") and "tsoqoc" in fn.lower():
+                m = re.search(r"LeverEDGE_([0-9A-Za-z]+)_", fn)
+                if not m or m.group(1) not in RS_NAMES: continue
+                code = m.group(1)
+                payload = part.get_payload(decode=True)
+                if not payload: continue
+                try: summ, plg = summary_totals(payload)
+                except Exception: continue
+                if (code, plg) in files: continue  # keep newest
+                files[(code, plg)] = summ
+    return files
+
+# ---------------- Option A: parse the daily report mail ----------------
+def _num(s):
+    s = re.sub(r"[*₹%,\s]", "", s or "")
+    if s in ("", "-", "–"): return 0.0
+    try: return float(s)
+    except Exception: return 0.0
+
+def compute_from_report(body):
+    rskey = {"Dhruva Enterprise": "10C253", "Om Agencies": "101458", "Confiance": "10C711"}
+    def grab(rows, label):
+        for ln in rows:
+            if re.match(r"\s*\|\s*\*?" + re.escape(label), ln):
+                return [c.strip() for c in ln.strip().strip("|").split("|")]
+        return None
+    hdr_map = [("Sales - MD","sales_md"),("Sales","sales"),("MD-Total Assortment","md_ta"),
+               ("Total Assortment","ta"),("Launch Packs (IQ)","launch_iq")]
+    lines = body.splitlines()
+    # split into sections by block header lines
+    secs = {}
+    cur = None
+    for ln in lines:
+        t = ln.strip()
+        for lbl, key in hdr_map:
+            if t == lbl or t.startswith(lbl + " "):
+                cur = key; secs[key] = []; break
+        else:
+            if "ECO" in t and "S2D" in t: cur = "eco_s2d"; secs[cur] = []
+        if cur and ln.lstrip().startswith("|"):
+            secs.setdefault(cur, []).append(ln)
+    blocks = []
+    name_kind = {"sales":("Sales","money"),"sales_md":("Sales - MD","money"),
+                 "ta":("Total Assortment (TA)","count"),"md_ta":("MD-Total Assortment","count"),
+                 "launch_iq":("Launch Packs (IQ)","count")}
+    for key in ["sales","sales_md","ta","md_ta","launch_iq"]:
+        rows = []
+        for code in RS_ORDER:
+            cells = grab(secs.get(key, []), RS_NAMES[code])
+            if not cells or len(cells) < 10:
+                nums = [0]*9
+            else:
+                nums = [_num(c) for c in cells[1:10]]
+            ppt,ppa,_,dft,dfa,_,tt,ta_,_ = nums
+            rows.append(dict(rs=RS_NAMES[code], pp_t=round(ppt),pp_a=round(ppa),pp_p=pct(ppa,ppt),
+                df_t=round(dft),df_a=round(dfa),df_p=pct(dfa,dft),
+                t_t=round(tt),t_a=round(ta_),t_p=pct(ta_,tt)))
+        tot=dict(rs="GRAND TOTAL")
+        for k in ("pp_t","pp_a","df_t","df_a","t_t","t_a"): tot[k]=sum(r[k] for r in rows)
+        tot["pp_p"]=pct(tot["pp_a"],tot["pp_t"]); tot["df_p"]=pct(tot["df_a"],tot["df_t"]); tot["t_p"]=pct(tot["t_a"],tot["t_t"])
+        nm,kd=name_kind[key]; blocks.append(dict(key=key,name=nm,kind=kd,rows=rows,total=tot))
+    erows=[]
+    for code in RS_ORDER:
+        cells = grab(secs.get("eco_s2d", []), RS_NAMES[code])
+        nums = [_num(c) for c in cells[1:7]] if cells and len(cells)>=7 else [0]*6
+        et,ea,_,st,sa,_ = nums
+        erows.append(dict(rs=RS_NAMES[code],eco_t=round(et),eco_a=round(ea),eco_p=pct(ea,et),
+            s2d_t=round(st),s2d_a=round(sa),s2d_p=pct(sa,st)))
+    etot=dict(rs="GRAND TOTAL")
+    for k in ("eco_t","eco_a","s2d_t","s2d_a"): etot[k]=sum(r[k] for r in erows)
+    etot["eco_p"]=pct(etot["eco_a"],etot["eco_t"]); etot["s2d_p"]=pct(etot["s2d_a"],etot["s2d_t"])
+    return {"blocks":blocks,"eco_s2d":{"rows":erows,"total":etot}}
+
+def fetch_report_from_gmail(M, days=20):
+    since = (datetime.date.today() - datetime.timedelta(days=days)).strftime("%d-%b-%Y")
+    typ, data = M.uid("SEARCH", None, f'(SINCE {since} SUBJECT "HUL Daily Report")')
+    uids = data[0].split() if typ == "OK" else []
+    for uid in reversed(uids):
+        typ, data = M.uid("FETCH", uid, "(RFC822)")
+        if typ != "OK" or not data or not data[0]: continue
+        msg = email.message_from_bytes(data[0][1])
+        body, mdate = "", msg.get("Date", "")
+        for part in msg.walk():
+            if part.get_content_type() == "text/plain":
+                body = part.get_payload(decode=True).decode("utf-8", "ignore"); break
+        if body: return body, mdate
+    return None, ""
+
+def moc_now():
+    today = datetime.date.today()
+    mm = today.month if today.day < 23 else (today.month % 12) + 1
+    yy = today.year + (1 if (today.day >= 23 and today.month == 12) else 0)
+    return datetime.date(yy, mm, 1).strftime("%b %Y")
+
+def encrypt(plaintext, password, iters=150000):
+    salt=os.urandom(16); iv=os.urandom(12)
+    key=PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=iters).derive(password.encode())
+    ct=AESGCM(key).encrypt(iv, plaintext.encode(), None)
+    b64=lambda b: base64.b64encode(b).decode()
+    return {"v":1,"kdf":"PBKDF2-SHA256","iter":iters,"salt":b64(salt),"iv":b64(iv),"ct":b64(ct)}
+
+def main():
+    source = ""; data = None; mdate = ""
+    if os.environ.get("QOC_LOCAL_DIR"):
+        files = gather_files_from_dir(os.environ["QOC_LOCAL_DIR"])
+        if files: data = compute_from_files(files); source = "QOC files (local)"
+    elif os.environ.get("QOC_REPORT_FILE"):
+        data = compute_from_report(open(os.environ["QOC_REPORT_FILE"], encoding="utf-8").read()); source = "daily report (local)"
+    else:
+        M = imaplib.IMAP4_SSL("imap.gmail.com"); M.login(os.environ["GMAIL_USER"], os.environ["GMAIL_APP_PASSWORD"]); M.select("INBOX")
+        files = gather_files_from_gmail(M)
+        if len([1 for (c, p) in files]) >= 2:   # got at least a couple of QOC files
+            data = compute_from_files(files); source = "QOC files"
+        else:
+            body, mdate = fetch_report_from_gmail(M)
+            if body: data = compute_from_report(body); source = "daily report mail"
+        M.logout()
+    if not data:
+        print("No QOC input found (no files, no report mail)."); return
+
+    data_hash = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+    old_hash = open(HASH_PATH).read().strip() if os.path.exists(HASH_PATH) else ""
+    if data_hash == old_hash:
+        print("No change in QOC data — skipping."); return
+
+    ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+    payload = {"updated_at": datetime.datetime.now(ist).strftime("%d %b %Y, %I:%M %p IST"),
+               "mail_date": mdate, "source": source, "moc": moc_now(), **data}
+    enc = encrypt(json.dumps(payload, ensure_ascii=False), os.environ["DATA_KEY"])
+    open(ENC_PATH, "w").write(json.dumps(enc)); open(HASH_PATH, "w").write(data_hash)
+    gt = data["blocks"][0]["total"]
+    print(f"Updated QOC ({source}) — Sales RS-Total {gt['t_p']}% (tgt {gt['t_t']}, ach {gt['t_a']})")
+
+if __name__ == "__main__":
+    main()

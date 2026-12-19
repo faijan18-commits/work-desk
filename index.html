@@ -171,6 +171,7 @@
   table.sgt tr.et td.l{background:#f6f8fc}
   table.sgt2{min-width:560px}
   table.sgt3{min-width:940px}
+  table.sgt4{min-width:720px}
   .sgmode{margin-bottom:12px}
   table.sgt2 th{text-align:center;border:1px solid #38508a}
   table.sgt td.b{font-weight:800}
@@ -1190,23 +1191,135 @@ function renderMisData(d){
   h+='<p class="quiet" style="padding:6px 2px 2px">% colour: green \u2265 70, amber 40\u201370, red < 40. ECO / TA / S2D N+1 / MD TA / ME Seat show Target, Achieved &amp; %. UBC shows LY vs CY till-date and growth. Tap + for RS-wise.</p>';
   return h;
 }
+/* ===================== QOC Dashboard (Part A) ===================== */
+function qMoney(v){ return '\u20b9'+Number(v||0).toLocaleString('en-IN'); }
+function qNum(v){ return Number(v||0).toLocaleString('en-IN'); }
+function qTile(p){ const c=p>=70?'var(--green)':p>=40?'var(--amber)':'var(--red)'; return c; }
+function qocBlock(b){
+  const f=b.kind==='money'?qMoney:qNum;
+  const c3=(t,a,p)=>'<td>'+f(t)+'</td><td class="b">'+f(a)+'</td><td>'+sgAch(p)+'</td>';
+  const r=b.rows.map(x=>'<tr><td class="l">'+esc(x.rs)+'</td>'+c3(x.pp_t,x.pp_a,x.pp_p)+c3(x.df_t,x.df_a,x.df_p)+c3(x.t_t,x.t_a,x.t_p)+'</tr>').join('');
+  const g=b.total;
+  const tot='<tr class="gt"><td class="l">GRAND TOTAL</td>'+c3(g.pp_t,g.pp_a,g.pp_p)+c3(g.df_t,g.df_a,g.df_p)+c3(g.t_t,g.t_a,g.t_p)+'</tr>';
+  return '<h2 class="sec">'+esc(b.name)+'</h2><div class="card" style="padding:0;overflow:hidden"><div class="sgwrap"><table class="sgt sgt4">'
+    +'<tr><th class="l" rowspan="2">RS Partner</th><th colspan="3">PP</th><th colspan="3">D+F+NUTS</th><th colspan="3">RS Total</th></tr>'
+    +'<tr>'+('<th>Tgt</th><th>Ach</th><th>%</th>'.repeat(3))+'</tr>'+r+tot+'</table></div></div>';
+}
+function qocEco(e){
+  const c3=(t,a,p)=>'<td>'+qNum(t)+'</td><td class="b">'+qNum(a)+'</td><td>'+sgAch(p)+'</td>';
+  const r=e.rows.map(x=>'<tr><td class="l">'+esc(x.rs)+'</td>'+c3(x.eco_t,x.eco_a,x.eco_p)+c3(x.s2d_t,x.s2d_a,x.s2d_p)+'</tr>').join('');
+  const g=e.total;
+  const tot='<tr class="gt"><td class="l">GRAND TOTAL</td>'+c3(g.eco_t,g.eco_a,g.eco_p)+c3(g.s2d_t,g.s2d_a,g.s2d_p)+'</tr>';
+  return '<h2 class="sec">ECO &amp; Schedule to Delivery (S2D)</h2><div class="card" style="padding:0;overflow:hidden"><div class="sgwrap"><table class="sgt sgt2">'
+    +'<tr><th class="l" rowspan="2">RS Partner</th><th colspan="3">ECO</th><th colspan="3">S2D</th></tr>'
+    +'<tr>'+('<th>Tgt</th><th>Ach</th><th>%</th>'.repeat(2))+'</tr>'+r+tot+'</table></div></div>';
+}
+function renderQocData(d){
+  const sales=(d.blocks||[]).find(b=>b.key==='sales');
+  let tiles='';
+  if(sales){ tiles='<div class="tiles" style="margin-bottom:12px">'+sales.rows.map(r=>
+    '<div class="tile"><div class="n" style="color:'+qTile(r.t_p)+'">'+r.t_p+'%</div><div class="l">'+esc(r.rs.split(' ')[0])+' \u00b7 Sales</div></div>').join('')
+    +'<div class="tile accent"><div class="n">'+sales.total.t_p+'%</div><div class="l">All RS \u00b7 Sales</div></div></div>'; }
+  let h='<div class="card" style="background:linear-gradient(135deg,#5b2db0,#3a1d73);border:none;color:#fff">'
+    +'<p class="ttl" style="color:#fff">QOC Dashboard \u2014 Part A</p>'
+    +'<p class="sub" style="color:rgba(255,255,255,.85)">MOC '+esc(d.moc||'')+' \u00b7 3 RS \u00b7 PP + D+F+NUTS</p>'
+    +'<div class="barlbl" style="color:rgba(255,255,255,.85);margin-top:10px"><span>Updated '+esc(d.updated_at||'')+(d.source?' \u00b7 '+esc(d.source):'')+'</span></div></div>';
+  h+='<div class="rowbtns" style="margin:-2px 0 12px"><button class="btn btn-line btn-sm" onclick="renderSgsa()">\u21bb Refresh</button><button class="btn btn-line btn-sm" onclick="qocUpload()">\u2b06 Upload QOC files</button><button class="btn btn-line btn-sm" onclick="sgsaForget()">Change password</button></div>';
+  h+=tiles;
+  (d.blocks||[]).forEach(b=> h+=qocBlock(b));
+  if(d.eco_s2d) h+=qocEco(d.eco_s2d);
+  h+='<p class="quiet" style="padding:6px 2px 2px">% colour: green \u2265 70, amber 40\u201370, red < 40 (negative = net returns). Sales &amp; Sales-MD in \u20b9; TA / MD-TA / Launch Packs are counts. ECO &amp; S2D are RS-level.</p>';
+  return h;
+}
+/* ---- Option C: manual upload, parsed in the browser ---- */
+function loadSheetJS(cb){
+  if(window.XLSX) return cb();
+  const s=document.createElement('script');
+  s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+  s.onload=()=>cb(); s.onerror=()=>alert('Could not load the Excel reader \u2014 needs internet once.');
+  document.head.appendChild(s);
+}
+function qocUpload(){
+  loadSheetJS(()=>{
+    const inp=document.createElement('input'); inp.type='file'; inp.accept='.xlsx'; inp.multiple=true;
+    inp.onchange=async e=>{ const fs=[...e.target.files]; if(!fs.length) return;
+      try{ const payload=await qocFromFiles(fs);
+        if(!payload._got){ alert('No LeverEDGE QOC files recognised. Pick the TSOQOCPlusReport .xlsx files.'); return; }
+        try{ localStorage.setItem('mwd_qoc_manual', JSON.stringify(payload)); }catch(_){}
+        const content=document.getElementById('sgContent'); if(content) content.innerHTML=renderQocData(payload);
+      }catch(err){ alert('Could not read those files: '+(err&&err.message||err)); }
+    };
+    inp.click();
+  });
+}
+function qocFixRef(ws){ let mr=0,mc=0,any=false; for(const k in ws){ if(k[0]==='!') continue; any=true; const d=XLSX.utils.decode_cell(k); if(d.r>mr)mr=d.r; if(d.c>mc)mc=d.c; } if(any) ws['!ref']=XLSX.utils.encode_range({s:{r:0,c:0},e:{r:mr,c:mc}}); }
+async function qocFromFiles(fileList){
+  const RSN={'10C253':'Dhruva Enterprise','101458':'Om Agencies','10C711':'Confiance'};
+  const ORDER=['10C253','101458','10C711'];
+  const PARAMS=[['Sales','sales','Sales','money'],['Sales - MD','sales_md','Sales - MD','money'],['Total Assortment(TA)','ta','Total Assortment (TA)','count'],['MD-Total Assortment','md_ta','MD-Total Assortment','count'],['Launch Packs (IQ)','launch_iq','Launch Packs (IQ)','count']];
+  const store={}; let got=0;
+  for(const f of fileList){
+    const m=f.name.match(/LeverEDGE_([0-9A-Za-z]+)_/); const code=m&&m[1];
+    if(!code||!RSN[code]) continue;
+    const buf=await f.arrayBuffer(); const wb=XLSX.read(buf,{type:'array'});
+    const SH=n=>{ const ws=wb.Sheets[n]; if(ws) qocFixRef(ws); return ws||{}; };
+    const sum=XLSX.utils.sheet_to_json(SH('TSO QOC Summary'),{header:1});
+    const hdr=(sum[0]||[]).map(x=>String(x).trim().toLowerCase());
+    const iP=hdr.indexOf('parameter'), iC=hdr.indexOf('wini channel'), iT=hdr.indexOf('totaltarget'), iA=hdr.indexOf('totalachievement');
+    if(iP<0||iC<0) continue;
+    const vals={};
+    for(let r=1;r<sum.length;r++){ const row=sum[r]||[]; if(String(row[iC]).trim()==='Total'){ vals[String(row[iP]).trim()]=[Number(row[iT])||0,Number(row[iA])||0]; } }
+    let plg='DFN'; const ta=XLSX.utils.sheet_to_json(SH('TA Detail'),{header:1});
+    const th=(ta[0]||[]).map(x=>String(x).trim().toUpperCase()); const ip=th.indexOf('PLG');
+    if(ip>=0){ const set=new Set(); for(let r=1;r<Math.min(ta.length,80);r++){ const v=ta[r]&&ta[r][ip]; if(v) set.add(String(v).trim().toUpperCase()); }
+      if(set.has('PP')&&!(set.has('DETS')||set.has('FNB')||set.has('HFD'))) plg='PP'; }
+    store[code+'_'+plg]=vals; got++;
+  }
+  const pc=(a,t)=> t?Math.round(a/t*1000)/10:0;
+  const get=(code,plg,p)=>{ const v=(store[code+'_'+plg]||{})[p]; return v?[v[0],v[1]]:[0,0]; };
+  const blocks=PARAMS.map(([param,key,name,kind])=>{
+    const rows=ORDER.map(code=>{ const pp=get(code,'PP',param),df=get(code,'DFN',param); const tt=pp[0]+df[0],ta=pp[1]+df[1];
+      return {rs:RSN[code],pp_t:Math.round(pp[0]),pp_a:Math.round(pp[1]),pp_p:pc(pp[1],pp[0]),df_t:Math.round(df[0]),df_a:Math.round(df[1]),df_p:pc(df[1],df[0]),t_t:Math.round(tt),t_a:Math.round(ta),t_p:pc(ta,tt)}; });
+    const tot={rs:'GRAND TOTAL'}; ['pp_t','pp_a','df_t','df_a','t_t','t_a'].forEach(k=>tot[k]=rows.reduce((s,r)=>s+r[k],0));
+    tot.pp_p=pc(tot.pp_a,tot.pp_t);tot.df_p=pc(tot.df_a,tot.df_t);tot.t_p=pc(tot.t_a,tot.t_t);
+    return {key,name,kind,rows,total:tot};
+  });
+  const erows=ORDER.map(code=>{ const d=store[code+'_PP']||store[code+'_DFN']||{}; const e=d['ECO']||[0,0],s=d['Schedule to Delivery(S2D)']||[0,0];
+    return {rs:RSN[code],eco_t:Math.round(e[0]),eco_a:Math.round(e[1]),eco_p:pc(e[1],e[0]),s2d_t:Math.round(s[0]),s2d_a:Math.round(s[1]),s2d_p:pc(s[1],s[0])}; });
+  const et={rs:'GRAND TOTAL'}; ['eco_t','eco_a','s2d_t','s2d_a'].forEach(k=>et[k]=erows.reduce((s,r)=>s+r[k],0));
+  et.eco_p=pc(et.eco_a,et.eco_t);et.s2d_p=pc(et.s2d_a,et.s2d_t);
+  const now=new Date().toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',hour12:true});
+  return {_got:got,moc:'',updated_at:now,source:'Manual upload (this phone)',blocks,eco_s2d:{rows:erows,total:et}};
+}
+/* ---- SGSA tab: 3-way toggle (Secondary | MIS | QOC) ---- */
 function sgsaSetMode(m){ sgsaMode=m; renderSgsa(); }
 async function renderSgsa(){
   const body=document.getElementById('sgsaBody'); if(!body) return;
   const key=localStorage.getItem('mwd_sgsa_key');
   if(!key){ body.innerHTML=sgsaUnlockForm(); return; }
-  const mis=sgsaMode==='mis';
-  const toggle='<div class="chips sgmode">'
-    +'<button class="'+(!mis?'on':'')+'" onclick="sgsaSetMode(\'sec\')">Secondary FF</button>'
-    +'<button class="'+(mis?'on':'')+'" onclick="sgsaSetMode(\'mis\')">MIS Execution</button></div>';
+  const modes=[['sec','Secondary FF'],['mis','MIS Execution'],['qoc','QOC']];
+  const toggle='<div class="chips sgmode">'+modes.map(x=>'<button class="'+(sgsaMode===x[0]?'on':'')+'" onclick="sgsaSetMode(\''+x[0]+'\')">'+x[1]+'</button>').join('')+'</div>';
   body.innerHTML=toggle+'<div id="sgContent"><div class="card"><p class="quiet">Loading\u2026</p></div></div>';
   const content=document.getElementById('sgContent');
+  if(sgsaMode==='qoc') return loadQoc(content, key);
+  const mis=sgsaMode==='mis';
   const file=mis?'mis.enc':'sgsa.enc';
   let enc;
   try{ const res=await fetch(file+'?t='+Date.now(), {cache:'no-store'}); if(!res.ok) throw new Error('nodata'); enc=await res.json(); }
   catch(e){ content.innerHTML='<div class="card"><p class="ttl">No data yet</p><p class="sub">Waiting for the first '+(mis?'Daily MIS Execution':'Secondary Tracker')+' update from the cloud job.</p><div class="rowbtns"><button class="btn btn-line btn-sm" onclick="renderSgsa()">\u21bb Try again</button><button class="btn btn-line btn-sm" onclick="sgsaForget()">Change password</button></div></div>'; return; }
   try{ const d=JSON.parse(await decryptEnc(enc, key)); content.innerHTML=(mis?renderMisData(d):renderSgsaData(d)); }
   catch(e){ content.innerHTML='<div class="card"><p class="ttl">Could not unlock</p><p class="sub">That password does not match the data. Check it and try again.</p><div class="rowbtns"><button class="btn btn-primary btn-block" onclick="sgsaForget()">Enter password again</button></div></div>'; }
+}
+async function loadQoc(content, key){
+  let enc=null;
+  try{ const res=await fetch('qoc.enc?t='+Date.now(), {cache:'no-store'}); if(res.ok) enc=await res.json(); }catch(e){}
+  if(enc){
+    try{ const d=JSON.parse(await decryptEnc(enc, key)); content.innerHTML=renderQocData(d); return; }
+    catch(e){ content.innerHTML='<div class="card"><p class="ttl">Could not unlock</p><p class="sub">That password does not match the data.</p><div class="rowbtns"><button class="btn btn-primary btn-block" onclick="sgsaForget()">Enter password again</button></div></div>'; return; }
+  }
+  const man=localStorage.getItem('mwd_qoc_manual');
+  if(man){ try{ content.innerHTML=renderQocData(JSON.parse(man)); return; }catch(e){} }
+  content.innerHTML='<div class="card"><p class="ttl">No QOC data yet</p><p class="sub">Part A appears here automatically once your QOC files or daily report reach the cloud. If your PC was off, just upload the QOC files from this phone.</p><div class="rowbtns"><button class="btn btn-primary btn-block" onclick="qocUpload()">\u2b06 Upload QOC files</button></div><div class="rowbtns"><button class="btn btn-line btn-sm" onclick="renderSgsa()">\u21bb Try again</button><button class="btn btn-line btn-sm" onclick="sgsaForget()">Change password</button></div></div>';
 }
 
 /* ---------- PWA install ---------- */
