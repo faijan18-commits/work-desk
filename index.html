@@ -87,10 +87,16 @@
     display:flex;max-width:640px;margin:0 auto;padding:6px 4px calc(6px + env(safe-area-inset-bottom));
     box-shadow:0 -2px 14px rgba(20,30,60,.06)}
   nav button{flex:1;background:none;border:none;color:var(--muted);font-family:inherit;
-    font-size:10.5px;font-weight:600;padding:5px 2px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px}
+    font-size:10px;font-weight:600;padding:5px 1px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px}
   nav button svg{width:23px;height:23px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
   nav button.on{color:var(--blue)}
   nav button.on svg{fill:rgba(31,79,214,.12)}
+  .card.todo{display:flex;align-items:flex-start;gap:12px;padding:13px 14px}
+  .tck{flex:0 0 24px;width:24px;height:24px;border-radius:50%;border:2px solid var(--line);background:#fff;color:#fff;font-size:14px;font-weight:800;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;margin-top:1px;padding:0}
+  .tck.on{background:var(--green);border-color:var(--green)}
+  .todo .tbody{flex:1;min-width:0;cursor:pointer}
+  .todo .ttl.strike{text-decoration:line-through;color:var(--muted)}
+  .card.todo.tdone{opacity:.7}
   .empty{text-align:center;color:var(--muted);padding:34px 20px}
   .empty .ic{font-size:40px;margin-bottom:8px}
   .empty p{margin:4px 0}
@@ -199,6 +205,12 @@
     <div id="homeBody"></div>
   </section>
 
+  <!-- TO-DO -->
+  <section class="view" id="v-todo">
+    <div class="chips" id="todoChips"></div>
+    <div id="todoBody"></div>
+  </section>
+
   <!-- TARGETS -->
   <section class="view" id="v-targets">
     <div class="chips" id="targetChips"></div>
@@ -248,7 +260,7 @@
       📧 <a href="mailto:faijan.labs@gmail.com">faijan.labs@gmail.com</a><br>
       📱 <a href="tel:+919978855728">+91 99788 55728</a>
     </div>
-    <div class="ver">My Work Desk · v2.0 (web)</div>
+    <div class="ver">My Work Desk · v2.1 (web)</div>
   </section>
 </main>
 
@@ -256,6 +268,7 @@
 
 <nav>
   <button data-view="home" class="on" onclick="go('home')"><svg viewBox="0 0 24 24"><path d="M3 10l9-7 9 7v9a2 2 0 0 1-2 2h-4v-6H9v6H5a2 2 0 0 1-2-2z"/></svg>Home</button>
+  <button data-view="todo" onclick="go('todo')"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 1.6-2M4 12l1 1 1.6-2M4 18l1 1 1.6-2"/></svg>To-Do</button>
   <button data-view="targets" onclick="go('targets')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".6" fill="currentColor"/></svg>Targets</button>
   <button data-view="prospects" onclick="go('prospects')"><svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>Prospects</button>
   <button data-view="team" onclick="go('team')"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-3-3.87M7 21v-2a4 4 0 0 1 3-3.87"/><circle cx="9" cy="7" r="3"/><circle cx="16" cy="8" r="2.5"/></svg>Team</button>
@@ -276,11 +289,11 @@
    ============================================================ */
 
 const KEY = 'mwd_data_v1';
-const DEFAULTS = { targets:[], prospects:[], team:[], scores:{}, meta:{owner:'', updatedAt:null} };
+const DEFAULTS = { targets:[], prospects:[], team:[], todos:[], scores:{}, meta:{owner:'', updatedAt:null} };
 const SEED_PROSPECTS = [];
 let DB = load();
 let cur = 'home';
-let filter = { targets:'PRP', prospects:'All', team:'All' };
+let filter = { targets:'PRP', prospects:'All', team:'All', todos:'Open' };
 
 function load(){
   try{
@@ -755,6 +768,70 @@ function renderTeam(){
 function toggleToday(id){ const t=DB.team.find(x=>x.id===id); if(!t)return; t.workToday=!t.workToday; save(); render(); }
 
 function empty(ic,t,s){ return `<div class="empty"><div class="ic">${ic}</div><p style="font-weight:700;color:var(--ink)">${t}</p><p>${s}</p></div>`; }
+/* ============================================================
+   TO-DO
+   ============================================================ */
+function renderTodo(){
+  const chips=['Open','Done','All'];
+  const cnt=c=> c==='All'?DB.todos.length : c==='Done'?DB.todos.filter(t=>t.done).length : DB.todos.filter(t=>!t.done).length;
+  document.getElementById('todoChips').innerHTML = chips.map(c=>
+    `<button class="${filter.todos===c?'on':''}" onclick="setFilter('todos','${c}')">${c} <span style="opacity:.55">${cnt(c)}</span></button>`).join('');
+  let list=DB.todos.slice();
+  if(filter.todos==='Open') list=list.filter(t=>!t.done);
+  else if(filter.todos==='Done') list=list.filter(t=>t.done);
+  list.sort((a,b)=>{
+    if(a.done!==b.done) return a.done?1:-1;
+    if(a.done) return (b.doneAt||'').localeCompare(a.doneAt||'');
+    return (a.due||'9999').localeCompare(b.due||'9999');
+  });
+  const body=document.getElementById('todoBody');
+  if(!list.length){ body.innerHTML = empty('\u2705','Nothing here','Tap + to add today\u2019s tasks with a due date. Tick them off as you finish.'); return; }
+  body.innerHTML = list.map(t=>{
+    const df=dayDiff(t.due);
+    let due='';
+    if(t.due){
+      if(t.done) due=`Done \u00b7 was due ${fmtDate(t.due)}`;
+      else if(df<0) due=`<span class="flag">${-df}d overdue</span>`;
+      else if(df===0) due=`<span class="flag" style="color:var(--green)">Due today</span>`;
+      else if(df===1) due=`Due <b>tomorrow</b>`;
+      else due=`Due <b>${fmtDate(t.due)}</b>`;
+    }
+    return `<div class="card todo ${t.done?'tdone':''}">
+      <button class="tck ${t.done?'on':''}" onclick="toggleTodo('${t.id}')" aria-label="done">${t.done?'\u2713':''}</button>
+      <div class="tbody" onclick="view('todo','${t.id}')">
+        <p class="ttl ${t.done?'strike':''}">${esc(t.text)}</p>
+        ${due?`<p class="sub">${due}</p>`:''}
+      </div></div>`;
+  }).join('');
+}
+function formTodo(id){
+  const t = id?DB.todos.find(x=>x.id===id):{due:today()};
+  openSheet(`<h3>${id?'Edit':'Add'} task</h3>
+    <label>Task *</label><input id="f_text" value="${esc(t.text||'')}" placeholder="e.g. Visit Om Agencies, collect cheque">
+    <label>Due date</label><input id="f_due" type="date" value="${esc(t.due||'')}">
+    <label style="display:flex;align-items:center;gap:8px;margin-top:14px">
+      <input type="checkbox" id="f_done" ${t.done?'checked':''} style="width:auto"> Mark as done</label>
+    <div class="rowbtns" style="margin-top:16px">
+      <button class="btn btn-primary btn-block" onclick="saveTodo('${id||''}')">Save</button>
+    </div>
+    ${id?`<button class="btn btn-line danger btn-block" style="margin-top:9px" onclick="del('todos','${id}')">Delete</button>`:''}`);
+}
+function saveTodo(id){
+  if(!val('f_text')){ alert('Please enter the task.'); return; }
+  const o = id?DB.todos.find(x=>x.id===id):{id:uid(),createdAt:today()};
+  o.text=val('f_text'); o.due=val('f_due');
+  const done=document.getElementById('f_done').checked;
+  if(done && !o.done) o.doneAt=today();
+  if(!done) o.doneAt=null;
+  o.done=done;
+  if(!id) DB.todos.unshift(o);
+  save(); closeSheet(); render();
+}
+function toggleTodo(id){
+  const t=DB.todos.find(x=>x.id===id); if(!t) return;
+  t.done=!t.done; t.doneAt=t.done?today():null;
+  save(); render();
+}
 function setFilter(k,v){ filter[k]=v; render(); }
 
 /* ---------- master render ---------- */
@@ -764,6 +841,7 @@ function render(){
   else if(cur==='prospects') renderProspects();
   else if(cur==='team') renderTeam();
   else if(cur==='sgsa') renderSgsa();
+  else if(cur==='todo') renderTodo();
 }
 
 /* ============================================================
@@ -776,8 +854,9 @@ function openAdd(){
   if(cur==='targets'){ setFilter('targets','Other'); formTarget(); }
   else if(cur==='prospects') formProspect();
   else if(cur==='team') formTeam();
+  else if(cur==='todo') formTodo();
 }
-function view(sec,id){ if(sec==='targets') formTarget(id); else if(sec==='prospects') formProspect(id); else if(sec==='team') formTeam(id); }
+function view(sec,id){ if(sec==='targets') formTarget(id); else if(sec==='prospects') formProspect(id); else if(sec==='team') formTeam(id); else if(sec==='todo') formTodo(id); }
 function openSheet(html){ document.getElementById('sheetBody').innerHTML=html; ov.classList.add('open'); }
 function val(id){ const e=document.getElementById(id); return e?e.value.trim():''; }
 
