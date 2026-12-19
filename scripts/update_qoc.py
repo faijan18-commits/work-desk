@@ -134,6 +134,18 @@ def _num(s):
     try: return float(s)
     except Exception: return 0.0
 
+def html_to_pipes(html):
+    import html as _h
+    s = html
+    s = re.sub(r"(?is)<br\\s*/?>", "\n", s)
+    s = re.sub(r"(?i)</t[dh]>", " | ", s)
+    s = re.sub(r"(?i)<tr[^>]*>", "\n| ", s)
+    s = re.sub(r"(?i)</(h1|h2|h3|h4|p|div|table)>", "\n", s)
+    s = re.sub(r"(?s)<[^>]+>", "", s)
+    s = _h.unescape(s)
+    s = re.sub(r"[ \t]+", " ", s)
+    return s
+
 def compute_from_report(body):
     rskey = {"Dhruva Enterprise": "10C253", "Om Agencies": "101458", "Confiance": "10C711"}
     def grab(rows, label):
@@ -196,10 +208,14 @@ def fetch_report_from_gmail(M, days=20):
         typ, data = M.uid("FETCH", uid, "(RFC822)")
         if typ != "OK" or not data or not data[0]: continue
         msg = email.message_from_bytes(data[0][1])
-        body, mdate = "", msg.get("Date", "")
+        mdate = msg.get("Date", ""); plain = ""; html = ""
         for part in msg.walk():
-            if part.get_content_type() == "text/plain":
-                body = part.get_payload(decode=True).decode("utf-8", "ignore"); break
+            ct = part.get_content_type()
+            if ct == "text/plain" and not plain:
+                plain = part.get_payload(decode=True).decode("utf-8", "ignore")
+            elif ct == "text/html" and not html:
+                html = part.get_payload(decode=True).decode("utf-8", "ignore")
+        body = plain if ("| *" in plain or "Sales" in plain and "|" in plain) else (html_to_pipes(html) if html else plain)
         if body: return body, mdate
     return None, ""
 
@@ -224,7 +240,9 @@ def main():
     elif os.environ.get("QOC_REPORT_FILE"):
         data = compute_from_report(open(os.environ["QOC_REPORT_FILE"], encoding="utf-8").read()); source = "daily report (local)"
     else:
-        M = imaplib.IMAP4_SSL("imap.gmail.com"); M.login(os.environ["GMAIL_USER"], os.environ["GMAIL_APP_PASSWORD"]); M.select("INBOX")
+        M = imaplib.IMAP4_SSL("imap.gmail.com"); M.login(os.environ["GMAIL_USER"], os.environ["GMAIL_APP_PASSWORD"])
+        try: M.select('"[Gmail]/All Mail"')
+        except Exception: M.select("INBOX")
         files = gather_files_from_gmail(M)
         if len([1 for (c, p) in files]) >= 2:   # got at least a couple of QOC files
             data = compute_from_files(files); source = "QOC files"
