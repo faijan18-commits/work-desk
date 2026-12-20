@@ -269,6 +269,18 @@
       <label>Your name / territory (shown on home)</label>
       <input id="ownerName" placeholder="e.g. Faijan — Surat GT" onchange="saveOwner()">
     </div>
+    <h2 class="sec">Cloud sync (phone ↔ laptop)</h2>
+    <div class="card">
+      <p class="sub" style="margin-top:0">Keeps your prospects, to-do and targets the same on every device. Paste the Web App URL &amp; secret from your faijan.labs sync script.</p>
+      <label>Sync URL</label><input id="syncUrl" placeholder="https://script.google.com/macros/s/.../exec">
+      <label>Sync secret</label><input id="syncSecret" placeholder="the SYNC_SECRET you set">
+      <div class="rowbtns" style="margin-top:10px">
+        <button class="btn btn-line" onclick="saveSyncCfg()">Save</button>
+        <button class="btn btn-primary" onclick="syncPush()">⬆ Push now</button>
+        <button class="btn btn-line" onclick="syncPull({manual:1})">⬇ Pull now</button>
+      </div>
+      <p class="mut" id="syncStat" style="margin-top:8px">Encrypted with your data password (same as SGSA).</p>
+    </div>
     <h2 class="sec">Danger zone</h2>
     <div class="card">
       <button class="btn btn-line danger btn-block" onclick="wipe()">Clear all data</button>
@@ -278,7 +290,7 @@
       📧 <a href="mailto:faijan.labs@gmail.com">faijan.labs@gmail.com</a><br>
       📱 <a href="tel:+919978855728">+91 99788 55728</a>
     </div>
-    <div class="ver">My Work Desk · v2.2 (web)</div>
+    <div class="ver">My Work Desk · v2.3 (web)</div>
   </section>
 
   <!-- OUTLETS -->
@@ -335,6 +347,7 @@ function save(){
   try{ localStorage.setItem(KEY, JSON.stringify(DB)); }
   catch(e){ alert('Could not save — phone storage may be full.'); }
   renderHeader();
+  syncQueue();
 }
 const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const esc = s => (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -1478,6 +1491,52 @@ function covOutletCard(o){
     +'<div class="otrend">'+covSpark(o.tr,120,26)+'<a class="btn btn-sm btn-line" href="'+maps+'" target="_blank" rel="noopener">Map</a></div></div>';
 }
 
+/* ---------- Cloud sync (phone <-> laptop, via faijan.labs Apps Script) ---------- */
+function syncCfg(){ return { url:localStorage.getItem('mwd_sync_url')||'', sec:localStorage.getItem('mwd_sync_secret')||'' }; }
+async function jsEnc(text, password, iter){
+  iter=iter||150000; const te=new TextEncoder();
+  const salt=crypto.getRandomValues(new Uint8Array(16)), iv=crypto.getRandomValues(new Uint8Array(12));
+  const k0=await crypto.subtle.importKey('raw', te.encode(password),'PBKDF2',false,['deriveKey']);
+  const k=await crypto.subtle.deriveKey({name:'PBKDF2',salt:salt,iterations:iter,hash:'SHA-256'},k0,{name:'AES-GCM',length:256},false,['encrypt']);
+  const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv:iv},k,te.encode(text));
+  const b64=b=>btoa(String.fromCharCode.apply(null,new Uint8Array(b)));
+  return {v:1,kdf:'PBKDF2-SHA256',iter:iter,salt:b64(salt),iv:b64(iv),ct:b64(ct)};
+}
+function syncStatus(t){ const el=document.getElementById('syncStat'); if(el) el.textContent=t; }
+let _syncT=null,_syncBusy=false;
+function syncQueue(){ if(!syncCfg().url) return; clearTimeout(_syncT); _syncT=setTimeout(syncPush,1800); }
+async function syncPush(){
+  const c=syncCfg(), key=localStorage.getItem('mwd_sgsa_key');
+  if(!c.url){ syncStatus('Set the Sync URL first.'); return; }
+  if(!key){ syncStatus('Set your data password (SGSA tab) first.'); return; }
+  if(_syncBusy) return;
+  try{ _syncBusy=true; syncStatus('Saving to cloud\u2026');
+    const blob=await jsEnc(JSON.stringify(DB), key);
+    const res=await fetch(c.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({k:c.sec,data:JSON.stringify(blob)})});
+    const j=await res.json(); syncStatus(j&&j.ok?'Synced \u2713 '+new Date().toLocaleTimeString('en-IN'):'Sync failed');
+  }catch(e){ syncStatus('Sync failed \u2014 check URL / internet'); }
+  finally{ _syncBusy=false; }
+}
+async function syncPull(opts){
+  const c=syncCfg(), key=localStorage.getItem('mwd_sgsa_key');
+  if(!c.url){ if(opts&&opts.manual) syncStatus('Set the Sync URL first.'); return; }
+  if(!key){ if(opts&&opts.manual) syncStatus('Set your data password (SGSA tab) first.'); return; }
+  try{ syncStatus('Checking cloud\u2026');
+    const res=await fetch(c.url+'?k='+encodeURIComponent(c.sec)+'&t='+Date.now());
+    const j=await res.json();
+    if(!j||!j.ok||!j.data||j.data==='{}'){ syncStatus('Nothing in cloud yet'); return; }
+    const remote=JSON.parse(await decryptEnc(JSON.parse(j.data), key));
+    const rT=(remote.meta&&remote.meta.updatedAt)||0, lT=(DB.meta&&DB.meta.updatedAt)||0;
+    if(rT>lT){ DB=Object.assign(structuredClone(DEFAULTS), remote); localStorage.setItem(KEY,JSON.stringify(DB)); renderHeader(); render(); syncStatus('Pulled newer data \u2713'); }
+    else syncStatus('Already up to date \u2713');
+  }catch(e){ syncStatus('Could not read cloud \u2014 check secret / password'); }
+}
+function saveSyncCfg(){
+  localStorage.setItem('mwd_sync_url',(document.getElementById('syncUrl').value||'').trim());
+  localStorage.setItem('mwd_sync_secret',(document.getElementById('syncSecret').value||'').trim());
+  syncStatus('Saved. Tap \u201cPush now\u201d to upload this device\u2019s data.');
+}
+
 /* ---------- PWA install ---------- */
 let deferredPrompt=null;
 window.addEventListener('beforeinstallprompt',e=>{ e.preventDefault(); deferredPrompt=e; showInstallBtn(); });
@@ -1509,6 +1568,8 @@ if(localStorage.getItem('mwd_tip')) document.getElementById('installTip').style.
 maybeSeed();
 renderHeader();
 render();
+(function(){ var u=document.getElementById('syncUrl'); if(u) u.value=localStorage.getItem('mwd_sync_url')||''; var s=document.getElementById('syncSecret'); if(s) s.value=localStorage.getItem('mwd_sync_secret')||''; })();
+syncPull();
 </script>
 </body>
 </html>
