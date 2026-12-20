@@ -353,7 +353,7 @@ let cur = 'home';
 let filter = { targets:'PRP', prospects:'All', team:'All', todos:'Open' };
 let sgsaMode='sec';
 let sgMoc=null, misMoc=null;
-let histTab='sec', histKey=null;
+let histTab='sec', histKey=null, histView='period', histWho='emp', histPerson=null, histQ='';
 let covMode='pulse',covDim=null;
 let covFilters=[];
 
@@ -1606,6 +1606,40 @@ async function checkAlertsBadge(){
   }catch(e){}
 }
 /* ===================== HISTORY (per employee / RS) ===================== */
+// collect all employee (or RS) names across every period
+function histNames(isRS){
+  const set=new Set();
+  for(const p of (window.__HIST.periods||[])){
+    for(const tk of ['dc_dfn','dc_pp','ofm']){
+      const tbl=p.tables[tk]; if(!tbl) continue;
+      for(const r of tbl.rows){
+        if(!isRS){ if(tk!=='ofm'||r.is_tot){ if(r.emp) set.add(r.emp); } }
+        else { const src=(tk==='ofm')?(r.is_tot?r.rs:null):r.rs; if(src) src.forEach(x=>set.add(x.rs)); }
+      }
+    }
+  }
+  return [...set].filter(Boolean);
+}
+// one person's totals per period (sums DC D+F+NUTS + DC PP + OFM; OFM via per-emp total rows to avoid double count)
+function histSeries(name,isRS){
+  return (window.__HIST.periods||[]).map(p=>{
+    const o={pri_tgt:0,pri_ach:0,sec_tgt:0,sec_ach:0};
+    for(const tk of ['dc_dfn','dc_pp','ofm']){
+      const tbl=p.tables[tk]; if(!tbl) continue;
+      for(const r of tbl.rows){
+        if(!isRS){
+          if(tk==='ofm'?(r.is_tot&&r.emp===name):(r.emp===name)){ o.pri_tgt+=r.pri_tgt;o.pri_ach+=r.pri_ach;o.sec_tgt+=r.sec_tgt;o.sec_ach+=r.sec_ach; }
+        } else {
+          const src=(tk==='ofm')?(r.is_tot?r.rs:null):r.rs;
+          if(src) for(const x of src) if(x.rs===name){ o.pri_tgt+=x.pri_tgt;o.pri_ach+=x.pri_ach;o.sec_tgt+=x.sec_tgt;o.sec_ach+=x.sec_ach; }
+        }
+      }
+    }
+    o.sec_pct=o.sec_tgt?Math.round(o.sec_ach/o.sec_tgt*1000)/10:0;
+    o.pri_pct=o.pri_tgt?Math.round(o.pri_ach/o.pri_tgt*1000)/10:0;
+    return {key:p.key,label:p.label,kind:p.kind,...o};
+  });
+}
 async function renderHistory(){
   const body=document.getElementById('historyBody'); if(!body) return;
   const key=localStorage.getItem('mwd_sgsa_key');
@@ -1621,17 +1655,52 @@ async function renderHistory(){
   }
   const H=window.__HIST, P=(H.periods||[]);
   if(!P.length){ body.innerHTML=tabs+'<div class="card"><p class="ttl">No history</p></div>'; return; }
-  const mocs=P.filter(p=>p.kind==='moc'), qs=P.filter(p=>p.kind==='quarter'), ys=P.filter(p=>p.kind==='year');
-  if(!histKey || !P.some(p=>p.key===histKey)) histKey=(mocs.length?mocs[mocs.length-1].key:P[P.length-1].key);
-  const sel=P.find(p=>p.key===histKey);
-  const chip=p=>'<button class="'+(p.key===sel.key?'on':'')+'" onclick="histKey=this.dataset.k;renderHistory()" data-k="'+esc(p.key)+'">'+esc(p.label)+'</button>';
-  const lbl=t=>'<div style="font-size:11px;color:var(--muted);font-weight:700;margin:8px 2px 4px">'+t+'</div>';
-  let pick='<div class="card" style="padding:10px;margin-bottom:10px">';
-  pick+=lbl('Month')+'<div class="chips">'+mocs.map(chip).join('')+'</div>';
-  if(qs.length) pick+=lbl('Quarter')+'<div class="chips">'+qs.map(chip).join('')+'</div>';
-  if(ys.length) pick+=lbl('Year')+'<div class="chips">'+ys.map(chip).join('')+'</div>';
-  pick+='</div>';
-  body.innerHTML=tabs+pick+renderSgsaData({moc:sel.label, updated_at:(sel.updated_at||''), tables:sel.tables}, 'renderHistory');
+  const vt='<div class="chips sgmode" style="margin-bottom:10px">'
+    +'<button class="'+(histView==='period'?'on':'')+'" onclick="histView=\'period\';renderHistory()">By month / quarter</button>'
+    +'<button class="'+(histView==='person'?'on':'')+'" onclick="histView=\'person\';renderHistory()">By person</button></div>';
+
+  if(histView==='period'){
+    const mocs=P.filter(p=>p.kind==='moc'), qs=P.filter(p=>p.kind==='quarter'), ys=P.filter(p=>p.kind==='year');
+    if(!histKey || !P.some(p=>p.key===histKey)) histKey=(mocs.length?mocs[mocs.length-1].key:P[P.length-1].key);
+    const sel=P.find(p=>p.key===histKey);
+    const chip=p=>'<button class="'+(p.key===sel.key?'on':'')+'" onclick="histKey=this.dataset.k;renderHistory()" data-k="'+esc(p.key)+'">'+esc(p.label)+'</button>';
+    const lbl=t=>'<div style="font-size:11px;color:var(--muted);font-weight:700;margin:8px 2px 4px">'+t+'</div>';
+    let pick='<div class="card" style="padding:10px;margin-bottom:10px">';
+    pick+=lbl('Month')+'<div class="chips">'+mocs.map(chip).join('')+'</div>';
+    if(qs.length) pick+=lbl('Quarter')+'<div class="chips">'+qs.map(chip).join('')+'</div>';
+    if(ys.length) pick+=lbl('Year')+'<div class="chips">'+ys.map(chip).join('')+'</div>';
+    pick+='</div>';
+    body.innerHTML=tabs+vt+pick+renderSgsaData({moc:sel.label, updated_at:(sel.updated_at||''), tables:sel.tables}, 'renderHistory');
+    return;
+  }
+
+  // ---------- By person: pick an employee/RS, see them MOC / quarter / year wise ----------
+  const isRS=histWho==='rs';
+  const who='<div class="chips sgmode" style="margin-bottom:8px"><button class="'+(!isRS?'on':'')+'" onclick="histWho=\'emp\';histPerson=null;renderHistory()">Employees</button><button class="'+(isRS?'on':'')+'" onclick="histWho=\'rs\';histPerson=null;renderHistory()">RS</button></div>';
+  if(histPerson){
+    const s=histSeries(histPerson,isRS);
+    const QORD={MQ:1,JQ:2,SQ:3,DQ:4}; const qk=x=>{const p=String(x).split('-');return (parseInt(p[1])||0)*10+(QORD[p[0]]||0);};
+    const ms=s.filter(x=>x.kind==='moc');
+    const qsr=s.filter(x=>x.kind==='quarter').sort((a,b)=>qk(a.key)-qk(b.key));
+    const ysr=s.filter(x=>x.kind==='year');
+    const spark=covSpark(ms.map(x=>x.sec_ach),150,28);
+    const rowf=(o,cls)=>'<tr'+(cls?' class="'+cls+'"':'')+'><td class="l">'+esc(o.label)+'</td><td>'+sgLakh(o.sec_tgt)+'</td><td class="b">'+sgLakh(o.sec_ach)+'</td><td>'+sgAch(o.sec_pct)+'</td><td>'+sgAch(o.pri_pct)+'</td></tr>';
+    body.innerHTML=tabs+vt+who
+      +'<button class="btn btn-line btn-sm" onclick="histPerson=null;renderHistory()">\u2190 All '+(isRS?'RS':'employees')+'</button>'
+      +'<div class="card" style="background:linear-gradient(135deg,#0f3d8f,#0a2a63);border:none;color:#fff;margin:8px 0"><p class="ttl" style="color:#fff">'+esc(histPerson)+'</p><p class="sub" style="color:rgba(255,255,255,.8);margin:2px 0 0">Secondary achievement trend (month)</p><div style="margin-top:6px">'+spark+'</div></div>'
+      +'<div class="card" style="padding:0;overflow:hidden"><div class="sgwrap"><table class="sgt sgt2"><tr><th class="l">Period</th><th>Sec Tgt</th><th>Sec Ach</th><th>Sec%</th><th>Pri%</th></tr>'
+      +ms.map(o=>rowf(o,'')).join('')+qsr.map(o=>rowf(o,'et')).join('')+ysr.map(o=>rowf(o,'gt')).join('')
+      +'</table></div></div>';
+    return;
+  }
+  const last=P.filter(p=>p.kind==='moc').slice(-1)[0];
+  const rows=histNames(isRS).map(n=>{ const ser=histSeries(n,isRS); const lm=ser.find(x=>last&&x.key===last.key)||{}; return {n, ach:lm.sec_ach||0, pct:lm.sec_pct||0}; });
+  const q=(histQ||'').toLowerCase().trim();
+  const list=rows.filter(r=>!q||r.n.toLowerCase().includes(q)).sort((a,b)=>b.ach-a.ach);
+  body.innerHTML=tabs+vt+who
+    +'<div class="card" style="padding:10px;margin-bottom:8px"><input id="histQ" placeholder="Search '+(isRS?'RS':'employee')+'" value="'+esc(histQ)+'" oninput="histQ=this.value;clearTimeout(window.__ht);window.__ht=setTimeout(renderHistory,220)"></div>'
+    +'<p class="mut" style="padding:2px 2px 8px">'+list.length+' '+(isRS?'RS':'employees')+' \u00b7 tap to see MOC / quarter / year</p>'
+    +list.slice(0,150).map(r=>'<div class="card ocard tap" data-n="'+esc(r.n)+'" onclick="histPerson=this.dataset.n;renderHistory()"><div class="orow"><div style="flex:1;min-width:0"><p class="ttl" style="margin:0">'+esc(r.n)+'</p><p class="sub" style="margin:2px 0 0">latest month sec '+sgAch(r.pct)+'</p></div><div class="mut" style="font-size:11px">open \u2192</div></div></div>').join('');
 }
 
 /* ---------- PWA install ---------- */
