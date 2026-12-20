@@ -290,7 +290,7 @@
       📧 <a href="mailto:faijan.labs@gmail.com">faijan.labs@gmail.com</a><br>
       📱 <a href="tel:+919978855728">+91 99788 55728</a>
     </div>
-    <div class="ver">My Work Desk · v2.3 (web)</div>
+    <div class="ver">My Work Desk · v2.4 (web)</div>
   </section>
 
   <!-- OUTLETS -->
@@ -1493,6 +1493,7 @@ function covOutletCard(o){
 
 /* ---------- Cloud sync (phone <-> laptop, via faijan.labs Apps Script) ---------- */
 function syncCfg(){ return { url:localStorage.getItem('mwd_sync_url')||'', sec:localStorage.getItem('mwd_sync_secret')||'' }; }
+function _syncAutoSave(){ var u=document.getElementById('syncUrl'), s=document.getElementById('syncSecret'); if(u&&u.value.trim()) localStorage.setItem('mwd_sync_url',u.value.trim()); if(s) localStorage.setItem('mwd_sync_secret',s.value.trim()); }
 async function jsEnc(text, password, iter){
   iter=iter||150000; const te=new TextEncoder();
   const salt=crypto.getRandomValues(new Uint8Array(16)), iv=crypto.getRandomValues(new Uint8Array(12));
@@ -1506,6 +1507,7 @@ function syncStatus(t){ const el=document.getElementById('syncStat'); if(el) el.
 let _syncT=null,_syncBusy=false;
 function syncQueue(){ if(!syncCfg().url) return; clearTimeout(_syncT); _syncT=setTimeout(syncPush,1800); }
 async function syncPush(){
+  _syncAutoSave();
   const c=syncCfg(), key=localStorage.getItem('mwd_sgsa_key');
   if(!c.url){ syncStatus('Set the Sync URL first.'); return; }
   if(!key){ syncStatus('Set your data password (SGSA tab) first.'); return; }
@@ -1518,6 +1520,7 @@ async function syncPush(){
   finally{ _syncBusy=false; }
 }
 async function syncPull(opts){
+  _syncAutoSave();
   const c=syncCfg(), key=localStorage.getItem('mwd_sgsa_key');
   if(!c.url){ if(opts&&opts.manual) syncStatus('Set the Sync URL first.'); return; }
   if(!key){ if(opts&&opts.manual) syncStatus('Set your data password (SGSA tab) first.'); return; }
