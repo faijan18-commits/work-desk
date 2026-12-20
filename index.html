@@ -1642,8 +1642,8 @@ function histSeries(name,isRS){
 }
 // one person's values for a channel in a period (same fields as the Secondary tab columns)
 function histCell(p,tk,name,isRS){
-  const o={pri_tgt:0,pri_ach:0,sec_tgt:0,sec_ach:0,yest:0};
-  const tbl=p.tables[tk]; if(!tbl) return o;
+  const o={pri_tgt:0,pri_ach:0,sec_tgt:0,sec_ach:0,yest:0,pri_pct:0,sec_pct:0,yest_pct:0};
+  const tbl=(p&&p.tables)?p.tables[tk]:null; if(!tbl) return o;
   for(const r of tbl.rows){
     if(!isRS){
       if(tk==='ofm'?(r.is_tot&&r.emp===name):(r.emp===name)){ o.pri_tgt+=r.pri_tgt;o.pri_ach+=r.pri_ach;o.sec_tgt+=r.sec_tgt;o.sec_ach+=r.sec_ach;o.yest+=r.yest||0; }
@@ -1654,33 +1654,27 @@ function histCell(p,tk,name,isRS){
   }
   o.pri_pct=o.pri_tgt?Math.round(o.pri_ach/o.pri_tgt*1000)/10:0;
   o.sec_pct=o.sec_tgt?Math.round(o.sec_ach/o.sec_tgt*1000)/10:0;
+  o.yest_pct=o.sec_tgt?Math.round(o.yest/o.sec_tgt*1000)/10:0;
   return o;
 }
-// DC channel table for ONE person, rows = periods (same Primary+Secondary layout as the Secondary tab)
-function sgDcPeriods(which,name,isRS){
-  const tk=which==='pp'?'dc_pp':'dc_dfn';
-  const rows=(window.__HIST.periods||[]).map(p=>{
-    const x=histCell(p,tk,name,isRS);
-    const cls=p.kind==='quarter'?'et':(p.kind==='year'?'gt':'');
-    return '<tr'+(cls?' class="'+cls+'"':'')+'><td class="l">'+esc(p.label)+'</td>'
-      +'<td>'+sgLakh(x.pri_tgt)+'</td><td class="b">'+sgLakh(x.pri_ach)+'</td><td>'+sgAch(x.pri_pct)+'</td>'
-      +'<td>'+sgLakh(x.sec_tgt)+'</td><td class="b">'+sgLakh(x.sec_ach)+'</td><td>'+sgAch(x.sec_pct)+'</td></tr>';
-  }).join('');
-  const label=which==='pp'?'PP \u2014 DC Channel':'D+F+NUTS \u2014 DC Channel';
-  return '<h2 class="sec">'+label+'</h2><div class="card" style="padding:0;overflow:hidden"><div class="sgwrap"><table class="sgt sgt2">'
-    +'<tr><th class="l" rowspan="2">Period</th><th colspan="3">Primary</th><th colspan="3">Secondary</th></tr>'
-    +'<tr><th>Tgt</th><th>Ach</th><th>Ach%</th><th>Tgt</th><th>Ach</th><th>Ach%</th></tr>'+rows+'</table></div></div>';
-}
-// OFM channel (Secondary only, like the Secondary tab) for ONE person, rows = periods
-function sgOfmPeriods(name,isRS){
-  const rows=(window.__HIST.periods||[]).map(p=>{
-    const x=histCell(p,'ofm',name,isRS);
-    const cls=p.kind==='quarter'?'et':(p.kind==='year'?'gt':'');
-    return '<tr'+(cls?' class="'+cls+'"':'')+'><td class="l">'+esc(p.label)+'</td>'
-      +'<td>'+sgLakh(x.sec_tgt)+'</td><td class="b">'+sgLakh(x.sec_ach)+'</td><td>'+sgAch(x.sec_pct)+'</td></tr>';
-  }).join('');
-  return '<h2 class="sec">OFM Channel</h2><div class="card" style="padding:0;overflow:hidden"><div class="sgwrap"><table class="sgt sgt2">'
-    +'<tr><th class="l" rowspan="2">Period</th><th colspan="3">Secondary</th></tr><tr><th>Tgt</th><th>Ach</th><th>Ach%</th></tr>'+rows+'</table></div></div>';
+// Build Secondary-tab-shaped tables where each row is a PERSON (year total) and its
+// expand (+) sub-rows are that person's months (Jan-Nov) then quarters (MQ/JQ/SQ/DQ).
+function histPersonTables(isRS){
+  const P=window.__HIST.periods||[];
+  const yearP=P.find(p=>p.kind==='year');
+  const subs=P.filter(p=>p.kind==='moc'||p.kind==='quarter');
+  const names=histNames(isRS);
+  const mk=tk=>{
+    const rows=names.map(nm=>{
+      const yt=histCell(yearP,tk,nm,isRS);
+      const rs=subs.map(p=>Object.assign({rs:p.label}, histCell(p,tk,nm,isRS)));
+      return Object.assign({emp:nm, group:'', is_tot:true, rs:rs}, yt);
+    }).filter(r=>(r.sec_tgt||0)>0 || (r.pri_tgt||0)>0);
+    rows.sort((a,b)=>(b.sec_tgt||0)-(a.sec_tgt||0));
+    const tot=(yearP&&yearP.tables[tk])?yearP.tables[tk].total:{pri_tgt:0,pri_ach:0,pri_pct:0,sec_tgt:0,sec_ach:0,sec_pct:0,yest:0,yest_pct:0};
+    return {rows, total:tot};
+  };
+  return {dc_dfn:mk('dc_dfn'), dc_pp:mk('dc_pp'), ofm:mk('ofm')};
 }
 async function renderHistory(){
   const body=document.getElementById('historyBody'); if(!body) return;
@@ -1716,29 +1710,17 @@ async function renderHistory(){
     return;
   }
 
-  // ---------- By person: pick an employee/RS, see them MOC / quarter / year wise ----------
+  // ---------- By person: tab-style tables, each person's + expands to month & quarter ----------
   const isRS=histWho==='rs';
-  const who='<div class="chips sgmode" style="margin-bottom:8px"><button class="'+(!isRS?'on':'')+'" onclick="histWho=\'emp\';histPerson=null;renderHistory()">Employees</button><button class="'+(isRS?'on':'')+'" onclick="histWho=\'rs\';histPerson=null;renderHistory()">RS</button></div>';
-  if(histPerson){
-    const ms=histSeries(histPerson,isRS).filter(x=>x.kind==='moc');
-    const spark=covSpark(ms.map(x=>x.sec_ach),150,28);
-    const anyOfm=(P).some(p=>histCell(p,'ofm',histPerson,isRS).sec_tgt>0);
-    body.innerHTML=tabs+vt+who
-      +'<button class="btn btn-line btn-sm" onclick="histPerson=null;renderHistory()">\u2190 All '+(isRS?'RS':'employees')+'</button>'
-      +'<div class="card" style="background:linear-gradient(135deg,#0f3d8f,#0a2a63);border:none;color:#fff;margin:8px 0"><p class="ttl" style="color:#fff">'+esc(histPerson)+'</p><p class="sub" style="color:rgba(255,255,255,.8);margin:2px 0 0">'+(isRS?'RS':'Employee')+' \u00b7 period = row \u00b7 \u20b9 Lakhs</p><div style="margin-top:6px">'+spark+'</div></div>'
-      +sgDcPeriods('dfn',histPerson,isRS)+sgDcPeriods('pp',histPerson,isRS)
-      +(anyOfm?sgOfmPeriods(histPerson,isRS):'')
-      +'<p class="quiet" style="padding:6px 2px 2px">Months, then quarters (MQ/JQ/SQ/DQ) and Year 2026. Ach% colour: green \u2265 70, amber 40\u201370, red < 40. \u20b9 Lakhs.</p>';
-    return;
-  }
-  const last=P.filter(p=>p.kind==='moc').slice(-1)[0];
-  const rows=histNames(isRS).map(n=>{ const ser=histSeries(n,isRS); const lm=ser.find(x=>last&&x.key===last.key)||{}; return {n, ach:lm.sec_ach||0, pct:lm.sec_pct||0}; });
-  const q=(histQ||'').toLowerCase().trim();
-  const list=rows.filter(r=>!q||r.n.toLowerCase().includes(q)).sort((a,b)=>b.ach-a.ach);
+  const who='<div class="chips sgmode" style="margin-bottom:10px"><button class="'+(!isRS?'on':'')+'" onclick="histWho=\'emp\';renderHistory()">Employees</button><button class="'+(isRS?'on':'')+'" onclick="histWho=\'rs\';renderHistory()">RS</button></div>';
+  const PT=histPersonTables(isRS);
   body.innerHTML=tabs+vt+who
-    +'<div class="card" style="padding:10px;margin-bottom:8px"><input id="histQ" placeholder="Search '+(isRS?'RS':'employee')+'" value="'+esc(histQ)+'" oninput="histQ=this.value;clearTimeout(window.__ht);window.__ht=setTimeout(renderHistory,220)"></div>'
-    +'<p class="mut" style="padding:2px 2px 8px">'+list.length+' '+(isRS?'RS':'employees')+' \u00b7 tap to see MOC / quarter / year</p>'
-    +list.slice(0,150).map(r=>'<div class="card ocard tap" data-n="'+esc(r.n)+'" onclick="histPerson=this.dataset.n;renderHistory()"><div class="orow"><div style="flex:1;min-width:0"><p class="ttl" style="margin:0">'+esc(r.n)+'</p><p class="sub" style="margin:2px 0 0">latest month sec '+sgAch(r.pct)+'</p></div><div class="mut" style="font-size:11px">open \u2192</div></div></div>').join('');
+    +'<div class="card" style="background:linear-gradient(135deg,var(--blue),var(--blue-d));border:none;color:#fff"><p class="ttl" style="color:#fff">By '+(isRS?'RS':'employee')+' \u2014 Year 2026</p><p class="sub" style="color:rgba(255,255,255,.85)">Tap + on any '+(isRS?'RS':'name')+' to open month & quarter detail \u00b7 \u20b9 Lakhs</p></div>'
+    +'<div style="height:12px"></div>'
+    +sgDcTable('D+F+NUTS \u2014 DC Channel', PT.dc_dfn)
+    +sgDcTable('PP \u2014 DC Channel', PT.dc_pp)
+    +(PT.ofm.rows.length?sgOfmTable('OFM Channel (PP + D+F+NUTS)', PT.ofm):'')
+    +'<p class="quiet" style="padding:6px 2px 2px">+ expands to Jan\u2013Nov, then MQ/JQ/SQ/DQ. Ach% colour: green \u2265 70, amber 40\u201370, red < 40. \u20b9 Lakhs.</p>';
 }
 
 /* ---------- PWA install ---------- */
