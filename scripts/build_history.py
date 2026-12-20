@@ -13,7 +13,7 @@ Each file = one MOC; the MOC is read from the filename (…MOC_<mm><yy>…).
 Quarter mapping (Faijan's fiscal quarters, named by ending month): Jan-Mar=MQ,
 Apr-Jun=JQ, Jul-Sep=SQ, Oct-Dec=DQ (e.g. 'Dec 2026' -> DQ-26, year 2026).
 """
-import os, re, glob, json, hashlib, datetime
+import os, re, glob, json, hashlib, datetime, io, email, imaplib
 import pandas as pd, numpy as np
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from cryptography.hazmat.primitives import hashes
@@ -91,20 +91,68 @@ def encrypt(plaintext, password, iters=150000):
 import base64
 def base64_std(b): return base64.b64encode(b).decode()
 
+# ---------------- fetch FINAL secondary trackers from Gmail (one per MOC) ----------------
+def fetch_finals_from_gmail():
+    """Scan faijan.labs inbox for 'Secondary Tracker ... FINAL_REPORT .xlsb'
+    attachments, keep the newest mail's copy per MOC. Returns {filename: bytes}."""
+    user = os.environ["GMAIL_USER"]; pw = os.environ["GMAIL_APP_PASSWORD"]
+    M = imaplib.IMAP4_SSL("imap.gmail.com"); M.login(user, pw); M.select("INBOX")
+    uids = []
+    try:
+        typ, data = M.uid("SEARCH", None, "X-GM-RAW",
+                          '"has:attachment filename:xlsb FINAL_REPORT"')
+        if typ == "OK":
+            uids = data[0].split()
+    except Exception as e:
+        print("X-GM-RAW search failed, scanning ALL:", e)
+    if not uids:
+        typ, data = M.uid("SEARCH", None, "ALL"); uids = data[0].split() if typ == "OK" else []
+    found = {}   # code -> (bytes, filename, mail_epoch); newest mail wins per MOC
+    for uid in reversed(uids):
+        typ, data = M.uid("FETCH", uid, "(RFC822)")
+        if typ != "OK" or not data or not data[0]:
+            continue
+        msg = email.message_from_bytes(data[0][1])
+        try:
+            mep = email.utils.mktime_tz(email.utils.parsedate_tz(msg.get("Date", "")))
+        except Exception:
+            mep = 0
+        for part in msg.walk():
+            fn = part.get_filename()
+            if fn and fn.lower().endswith(".xlsb") and "secondary" in fn.lower() and "final" in fn.lower():
+                info = moc_info(fn)
+                if not info:
+                    continue
+                code = info["code"]
+                if code in found and found[code][2] >= mep:
+                    continue
+                payload = part.get_payload(decode=True)
+                if payload:
+                    found[code] = (payload, fn, mep)
+    M.logout()
+    return {fn: b for (b, fn, _) in found.values()}
+
 def main():
-    hdir = os.environ.get("HISTORY_DIR", DEFAULT_DIR)
-    files = sorted(glob.glob(os.path.join(hdir, "*.xlsb")))
-    if not files:
-        print(f"No .xlsb files in {hdir} — nothing to build."); return
+    # Local mode (HISTORY_DIR set) is for testing; default = read FINAL trackers from Gmail.
+    hdir = os.environ.get("HISTORY_DIR")
+    if hdir:
+        sources = [(os.path.basename(p), p) for p in sorted(glob.glob(os.path.join(hdir, "*.xlsb")))]
+        if not sources:
+            print(f"No .xlsb files in {hdir} — nothing to build."); return
+    else:
+        finals = fetch_finals_from_gmail()
+        if not finals:
+            print("No FINAL_REPORT secondary trackers found in faijan.labs inbox."); return
+        sources = [(fn, io.BytesIO(b)) for fn, b in finals.items()]
 
     mocs = {}            # code -> info
     emp_moc, rs_moc = {}, {}   # name -> {code: raw metrics}
-    for path in files:
-        info = moc_info(os.path.basename(path))
+    for fname, src in sources:
+        info = moc_info(fname)
         if not info:
-            print("Skipping (no MOC in name):", os.path.basename(path)); continue
+            print("Skipping (no MOC in name):", fname); continue
         code = info["code"]; mocs[code] = info
-        sg = parse_file(path)
+        sg = parse_file(src)
         for e, d in sg.groupby("Emp Name"):
             emp_moc.setdefault(str(e).strip(), {})[code] = metrics(d)
         for rn, d in sg.groupby("RS Name"):

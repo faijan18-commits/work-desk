@@ -2,10 +2,10 @@ name: Build History
 
 on:
   workflow_dispatch:            # run by hand from the Actions tab
-  push:
-    paths:
-      - 'history_src/**'        # rebuild whenever a new final tracker is added
-      - 'scripts/build_history.py'
+  repository_dispatch:
+    types: [history]            # optional instant trigger
+  schedule:
+    - cron: '17 20 * * *'       # once a day (01:47 IST) — final trackers arrive monthly
 
 permissions:
   contents: write
@@ -27,10 +27,11 @@ jobs:
       - name: Install deps
         run: pip install pandas pyxlsb openpyxl cryptography
 
-      - name: Build history
+      - name: Build history from Gmail FINAL trackers
         env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           DATA_KEY: ${{ secrets.DATA_KEY }}
-          HISTORY_DIR: history_src
         run: python scripts/build_history.py
 
       - name: Commit if changed
