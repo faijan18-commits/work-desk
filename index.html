@@ -353,7 +353,7 @@ let cur = 'home';
 let filter = { targets:'PRP', prospects:'All', team:'All', todos:'Open' };
 let sgsaMode='sec';
 let sgMoc=null, misMoc=null;
-let histMode='emp', histSel=null, histQuery='';
+let histTab='sec', histKey=null;
 let covMode='pulse',covDim=null;
 let covFilters=[];
 
@@ -1189,12 +1189,13 @@ function sgOfmTable(title,t){
     +'<tr><th>Tgt</th><th>Ach</th><th>Ach%</th><th>Day</th><th>%</th></tr>'
     +r+tot+'</table></div></div>';
 }
-function renderSgsaData(d){
+function renderSgsaData(d, refreshFn){
+  refreshFn = refreshFn || 'renderSgsa';
   let h='<div class="card" style="background:linear-gradient(135deg,var(--blue),var(--blue-d));border:none;color:#fff">'
     +'<p class="ttl" style="color:#fff">SGSA FF \u2014 Secondary Tracker</p>'
-    +'<p class="sub" style="color:rgba(255,255,255,.85)">MOC '+esc(d.moc||'')+' \u00b7 Area = SGSA \u00b7 \u20b9 Lakhs</p>'
-    +'<div class="barlbl" style="color:rgba(255,255,255,.85);margin-top:10px"><span>Updated '+esc(d.updated_at||'')+'</span></div></div>';
-  h+='<div class="rowbtns" style="margin:-2px 0 12px"><button class="btn btn-line btn-sm" onclick="renderSgsa()">\u21bb Refresh</button><button class="btn btn-line btn-sm" onclick="sgsaForget()">Change password</button></div>';
+    +'<p class="sub" style="color:rgba(255,255,255,.85)">'+esc(d.moc||'')+' \u00b7 Area = SGSA \u00b7 \u20b9 Lakhs</p>'
+    +'<div class="barlbl" style="color:rgba(255,255,255,.85);margin-top:10px"><span>'+esc(d.updated_at||'')+'</span></div></div>';
+  h+='<div class="rowbtns" style="margin:-2px 0 12px"><button class="btn btn-line btn-sm" onclick="'+refreshFn+'()">\u21bb Refresh</button><button class="btn btn-line btn-sm" onclick="sgsaForget()">Change password</button></div>';
   h+=sgDcTable('D+F+NUTS \u2014 DC Channel', d.tables.dc_dfn);
   h+=sgDcTable('PP \u2014 DC Channel', d.tables.dc_pp);
   h+=sgOfmTable('OFM Channel (PP + D+F+NUTS)', d.tables.ofm);
@@ -1608,41 +1609,29 @@ async function checkAlertsBadge(){
 async function renderHistory(){
   const body=document.getElementById('historyBody'); if(!body) return;
   const key=localStorage.getItem('mwd_sgsa_key');
-  if(!key){ body.innerHTML='<div class="card"><p class="ttl">Locked</p><p class="sub">Enter your data password on the SGSA tab first.</p></div>'; return; }
+  const tabs='<div class="chips sgmode" style="margin-bottom:8px">'
+    +'<button class="'+(histTab==='sec'?'on':'')+'" onclick="histTab=\'sec\';renderHistory()">Secondary</button>'
+    +'<button class="'+(histTab==='mis'?'on':'')+'" onclick="histTab=\'mis\';renderHistory()">MIS</button></div>';
+  if(!key){ body.innerHTML=tabs+'<div class="card"><p class="ttl">\ud83d\udd12 Locked</p><p class="sub">Open the SGSA tab once and enter your data password \u2014 history uses the same password.</p></div>'; return; }
+  if(histTab==='mis'){ body.innerHTML=tabs+'<div class="card"><p class="ttl">MIS history not loaded yet</p><p class="sub">Forward your historical <b>MIS execution</b> final trackers to faijan.labs and this will fill in the same format as the MIS tab.</p></div>'; return; }
   if(!window.__HIST){
-    body.innerHTML='<div class="card"><p class="quiet">Loading history\u2026</p></div>';
+    body.innerHTML=tabs+'<div class="card"><p class="quiet">Loading history\u2026</p></div>';
     try{ const r=await fetch('history.enc?t='+Date.now(),{cache:'no-store'}); if(!r.ok) throw 0; window.__HIST=JSON.parse(await decryptEnc(await r.json(),key)); }
-    catch(e){ body.innerHTML='<div class="card"><p class="ttl">No history yet</p><p class="sub">Send the final secondary tracker for each 2026 MOC and this fills with each employee\u2019s and RS\u2019s MOC-by-MOC, quarterly and yearly performance.</p></div>'; return; }
+    catch(e){ body.innerHTML=tabs+'<div class="card"><p class="ttl">No history yet</p><p class="sub">Forward the final secondary trackers to faijan.labs \u2014 this fills within a day.</p></div>'; return; }
   }
-  histRender();
-}
-function histRender(){
-  const H=window.__HIST, body=document.getElementById('historyBody'); if(!body||!H) return;
-  const ent = histMode==='emp'?(H.employees||{}):(H.rs||{});
-  const codeLabel={}; (H.mocs||[]).forEach(m=>codeLabel[m.code]=m.label);
-  const toggle='<div class="chips sgmode"><button class="'+(histMode==='emp'?'on':'')+'" onclick="histMode=\'emp\';histSel=null;histRender()">Employees</button><button class="'+(histMode==='rs'?'on':'')+'" onclick="histMode=\'rs\';histSel=null;histRender()">RS</button></div>';
-  if(histSel && ent[histSel]){
-    const e=ent[histSel];
-    const mocs=(H.mocs||[]).map(m=>m.code).filter(c=>e.byMoc&&e.byMoc[c]);
-    const spark=covSpark(mocs.map(c=>e.byMoc[c].sec_ach),150,28);
-    const rowf=(label,o,cls)=>'<tr'+(cls?' class="'+cls+'"':'')+'><td class="l">'+esc(label)+'</td><td>'+sgLakh(o.sec_tgt)+'</td><td class="b">'+sgLakh(o.sec_ach)+'</td><td>'+sgAch(o.sec_pct)+'</td><td>'+sgAch(o.pri_pct)+'</td></tr>';
-    const rows=mocs.map(c=>rowf(codeLabel[c]||c,e.byMoc[c],'')).join('');
-    const QORD={MQ:1,JQ:2,SQ:3,DQ:4}; const qkey=s=>{const p=String(s).split('-');return (parseInt(p[1])||0)*10+(QORD[p[0]]||0);};
-    const qr=Object.keys(e.quarters||{}).sort((a,b)=>qkey(a)-qkey(b)).map(q=>rowf(q,e.quarters[q],'et')).join('');
-    const yr=Object.keys(e.years||{}).sort().map(y=>rowf('Year '+y,e.years[y],'gt')).join('');
-    body.innerHTML=toggle+'<button class="btn btn-line btn-sm" onclick="histSel=null;histRender()">\u2190 Back</button>'
-      +'<div class="card" style="background:linear-gradient(135deg,#0f3d8f,#0a2a63);border:none;color:#fff;margin:8px 0"><p class="ttl" style="color:#fff">'+esc(histSel)+'</p><p class="sub" style="color:rgba(255,255,255,.8);margin:2px 0 0">Secondary achievement trend</p><div style="margin-top:6px">'+spark+'</div></div>'
-      +'<div class="card" style="padding:0;overflow:hidden"><div class="sgwrap"><table class="sgt sgt2"><tr><th class="l">Period</th><th>Sec Tgt</th><th>Sec Ach</th><th>Sec%</th><th>Pri%</th></tr>'+rows+qr+yr+'</table></div></div>';
-    return;
-  }
-  const names=Object.keys(ent);
-  const q=(histQuery||'').toLowerCase().trim();
-  const latest=(H.mocs&&H.mocs.length)?H.mocs[H.mocs.length-1].code:null;
-  const sa=n=> (latest&&ent[n].byMoc&&ent[n].byMoc[latest])?ent[n].byMoc[latest].sec_ach:0;
-  let list=names.filter(n=>!q||n.toLowerCase().includes(q)).sort((a,b)=>sa(b)-sa(a));
-  body.innerHTML=toggle+'<div class="card" style="padding:10px;margin-bottom:8px"><input id="histQ" placeholder="Search '+(histMode==='emp'?'employee':'RS')+'" value="'+esc(histQuery||'')+'" oninput="histQuery=this.value;clearTimeout(window.__ht);window.__ht=setTimeout(histRender,200)"></div>'
-   +'<p class="mut" style="padding:2px 2px 8px">'+list.length+' '+(histMode==='emp'?'employees':'RS')+' \u00b7 tap for MOC / quarter / year</p>'
-   +list.slice(0,120).map(n=>{ const o=latest&&ent[n].byMoc&&ent[n].byMoc[latest]; return '<div class="card ocard tap" data-n="'+esc(n)+'" onclick="histSel=this.dataset.n;histRender()"><div class="orow"><div style="flex:1;min-width:0"><p class="ttl" style="margin:0">'+esc(n)+'</p><p class="sub" style="margin:2px 0 0">'+(o?'latest sec '+sgAch(o.sec_pct):'\u2014')+'</p></div><div class="mut" style="font-size:11px">open \u2192</div></div></div>'; }).join('');
+  const H=window.__HIST, P=(H.periods||[]);
+  if(!P.length){ body.innerHTML=tabs+'<div class="card"><p class="ttl">No history</p></div>'; return; }
+  const mocs=P.filter(p=>p.kind==='moc'), qs=P.filter(p=>p.kind==='quarter'), ys=P.filter(p=>p.kind==='year');
+  if(!histKey || !P.some(p=>p.key===histKey)) histKey=(mocs.length?mocs[mocs.length-1].key:P[P.length-1].key);
+  const sel=P.find(p=>p.key===histKey);
+  const chip=p=>'<button class="'+(p.key===sel.key?'on':'')+'" onclick="histKey=this.dataset.k;renderHistory()" data-k="'+esc(p.key)+'">'+esc(p.label)+'</button>';
+  const lbl=t=>'<div style="font-size:11px;color:var(--muted);font-weight:700;margin:8px 2px 4px">'+t+'</div>';
+  let pick='<div class="card" style="padding:10px;margin-bottom:10px">';
+  pick+=lbl('Month')+'<div class="chips">'+mocs.map(chip).join('')+'</div>';
+  if(qs.length) pick+=lbl('Quarter')+'<div class="chips">'+qs.map(chip).join('')+'</div>';
+  if(ys.length) pick+=lbl('Year')+'<div class="chips">'+ys.map(chip).join('')+'</div>';
+  pick+='</div>';
+  body.innerHTML=tabs+pick+renderSgsaData({moc:sel.label, updated_at:(sel.updated_at||''), tables:sel.tables}, 'renderHistory');
 }
 
 /* ---------- PWA install ---------- */

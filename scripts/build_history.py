@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
 """
-My Work Desk — History builder.
-Ingests the FINAL "Secondary Tracker" .xlsb files (one per past MOC) and writes
-an encrypted history.enc with per-EMPLOYEE and per-RS secondary/primary
-performance by MOC, plus quarterly and yearly roll-ups, for the app's History view.
+My Work Desk — History builder (runs in GitHub Actions, cloud only).
+
+Reads the FINAL secondary trackers (one per MOC) from faijan.labs Gmail,
+and for EACH MOC computes the SAME 3 SGSA tables the live Secondary tab shows
+(DC D+F+NUTS, DC PP, OFM) with employee -> RS rows. It also builds quarter
+(MQ/JQ/SQ/DQ) and year roll-ups in the same table shape, encrypts everything
+with DATA_KEY, and writes history.enc + history.hash to the repo root.
+
+The app's History view renders each period with the very same renderer as the
+Secondary tab, so history looks identical to the live tab.
 
 Env vars:
-  DATA_KEY       -> password that locks/unlocks the data (same as the app)
-  HISTORY_DIR    -> folder of final-tracker .xlsb files (default: <repo>/history_src)
-
-Each file = one MOC; the MOC is read from the filename (…MOC_<mm><yy>…).
-Quarter mapping (Faijan's fiscal quarters, named by ending month): Jan-Mar=MQ,
-Apr-Jun=JQ, Jul-Sep=SQ, Oct-Dec=DQ (e.g. 'Dec 2026' -> DQ-26, year 2026).
+  GMAIL_USER, GMAIL_APP_PASSWORD  -> Gmail IMAP login (app password)
+  DATA_KEY                        -> password that locks/unlocks the data
+  HISTORY_DIR (optional)          -> a local folder of .xlsb finals (testing); skips IMAP
 """
-import os, re, glob, json, hashlib, datetime, io, email, imaplib
+import os, re, glob, json, hashlib, datetime, io, email, imaplib, base64
+from collections import defaultdict
 import pandas as pd, numpy as np
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from cryptography.hazmat.primitives import hashes
@@ -24,33 +28,8 @@ ENC_PATH  = os.path.join(ROOT, "history.enc")
 HASH_PATH = os.path.join(ROOT, "history.hash")
 DEFAULT_DIR = os.path.join(ROOT, "history_src")
 
-NUMCOLS = ["PRI TGT", "PRI ACH", "SEC TGT", "SEC ACH"]
-
-def parse_file(path):
-    df = pd.read_excel(path, sheet_name="RS BASE ", engine="pyxlsb", header=0)
-    df.columns = [str(c).strip() for c in df.columns]
-    for c in NUMCOLS:
-        df[c] = pd.to_numeric(df[c], errors="coerce").fillna(0) if c in df.columns else 0
-    for c in ["Area", "Emp Name", "RS Name"]:
-        if c in df.columns:
-            df[c] = df[c].astype(str).str.strip()
-    sg = df[(df["Area"].str.upper() == "SGSA")
-            & (df["Emp Name"] != "") & (df["Emp Name"].str.lower() != "nan")].copy()
-    return sg
-
-pct = lambda a, t: round(a / t * 100, 1) if t else 0.0
-
-def metrics(d):
-    return {"pri_tgt": round(float(d["PRI TGT"].sum()), 1),
-            "pri_ach": round(float(d["PRI ACH"].sum()), 1),
-            "sec_tgt": round(float(d["SEC TGT"].sum()), 1),
-            "sec_ach": round(float(d["SEC ACH"].sum()), 1)}
-
-def withpct(m):
-    m = dict(m)
-    m["pri_pct"] = pct(m["pri_ach"], m["pri_tgt"])
-    m["sec_pct"] = pct(m["sec_ach"], m["sec_tgt"])
-    return m
+NUMCOLS = ["PRI TGT", "PRI ACH", "SEC TGT", "SEC ACH", "Yest Ach"]
+QORD = {"MQ": 1, "JQ": 2, "SQ": 3, "DQ": 4}
 
 def moc_info(fn):
     m = re.search(r"MOC[ _]?(\d{2})[\u2019'_ ]?(\d{2})", fn or "")
@@ -68,39 +47,75 @@ def moc_info(fn):
     return {"code": f"{mm:02d}'{yy:02d}", "label": label, "year": str(year),
             "q": f"{qname}-{yy:02d}", "mm": mm, "yy": yy}
 
-def build_entity(bycode, mocs):
-    byMoc = {c: withpct(m) for c, m in bycode.items()}
-    quarters, years = {}, {}
-    for c, m in bycode.items():
-        info = mocs[c]
-        for bucket, key in [(quarters, info["q"]), (years, info["year"])]:
-            b = bucket.setdefault(key, {"pri_tgt": 0.0, "pri_ach": 0.0, "sec_tgt": 0.0, "sec_ach": 0.0})
-            for k in ("pri_tgt", "pri_ach", "sec_tgt", "sec_ach"):
-                b[k] = round(b[k] + m[k], 1)
-    return {"byMoc": byMoc,
-            "quarters": {k: withpct(v) for k, v in quarters.items()},
-            "years": {k: withpct(v) for k, v in years.items()}}
+def parse_file(src):
+    """src = path or file-like. Returns the SGSA-filtered RS BASE rows."""
+    df = pd.read_excel(src, sheet_name="RS BASE ", engine="pyxlsb", header=0)
+    df.columns = [str(c).strip() for c in df.columns]
+    # Early-2026 trackers (MOC 01-03) predate the DC/OFM split and have no primary
+    # columns — treat all rows as DC so they still render; missing PRI stays 0.
+    if "Channel" not in df.columns:
+        df["Channel"] = "DC"
+    if "Basepack Plg" not in df.columns:
+        df["Basepack Plg"] = ""
+    for c in NUMCOLS:
+        df[c] = pd.to_numeric(df[c], errors="coerce").fillna(0) if c in df.columns else 0
+    for c in ["Area", "Channel", "Basepack Plg", "Emp Name", "RS Name"]:
+        if c in df.columns:
+            df[c] = df[c].astype(str).str.strip()
+    sg = df[(df["Area"].str.upper() == "SGSA")
+            & (df["Emp Name"] != "") & (df["Emp Name"].str.lower() != "nan")].copy()
+    return sg
+
+# ---- identical table shape to update_sgsa.compute() (the live Secondary tab) ----
+def compute_tables(sg):
+    sg = sg.copy()
+    sg["grp"] = np.where(sg["Basepack Plg"].str.upper() == "PP", "PP", "D+F+NUTS")
+    pct = lambda a, t: round(a / t * 100, 1) if t else 0.0
+    def agg(d):
+        return dict(pri_tgt=round(float(d["PRI TGT"].sum()), 1), pri_ach=round(float(d["PRI ACH"].sum()), 1),
+                    sec_tgt=round(float(d["SEC TGT"].sum()), 1), sec_ach=round(float(d["SEC ACH"].sum()), 1),
+                    yest=round(float(d["Yest Ach"].sum()), 1))
+    def row(a):
+        a["pri_pct"] = pct(a["pri_ach"], a["pri_tgt"]); a["sec_pct"] = pct(a["sec_ach"], a["sec_tgt"])
+        a["yest_pct"] = pct(a["yest"], a["sec_tgt"]); return a
+    tables = {}
+    for key, g in [("dc_dfn", "D+F+NUTS"), ("dc_pp", "PP")]:
+        sub = sg[(sg["Channel"] == "DC") & (sg["grp"] == g)]
+        rows = []
+        for e, d in sub.groupby("Emp Name"):
+            r = row({**agg(d), "emp": e})
+            rs = [row({**agg(rd), "rs": str(rn).strip()}) for rn, rd in d.groupby("RS Name")]
+            rs.sort(key=lambda z: -z["sec_tgt"]); r["rs"] = rs
+            rows.append(r)
+        rows.sort(key=lambda r: -r["sec_tgt"])
+        tables[key] = {"rows": rows, "total": row(agg(sub))}
+    ofm = sg[sg["Channel"] == "OFM"]; orows = []
+    for e, d in sorted(ofm.groupby("Emp Name"), key=lambda kv: -kv[1]["SEC TGT"].sum()):
+        for g, gd in d.groupby("grp"):
+            a = row(agg(gd)); a.update(emp=e, group=g, is_tot=False)
+            grs = [row({**agg(rd), "rs": str(rn).strip()}) for rn, rd in gd.groupby("RS Name")]
+            grs.sort(key=lambda z: -z["sec_tgt"]); a["rs"] = grs
+            orows.append(a)
+        rs = [row({**agg(rd), "rs": str(rn).strip()}) for rn, rd in d.groupby("RS Name")]
+        rs.sort(key=lambda z: -z["sec_tgt"])
+        t = row(agg(d)); t.update(emp=e, group="Total", is_tot=True, rs=rs); orows.append(t)
+    tables["ofm"] = {"rows": orows, "total": row(agg(ofm))}
+    return tables
 
 def encrypt(plaintext, password, iters=150000):
     salt = os.urandom(16); iv = os.urandom(12)
     key = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=iters).derive(password.encode())
     ct = AESGCM(key).encrypt(iv, plaintext.encode(), None)
-    b64 = lambda b: base64_std(b)
+    b64 = lambda b: base64.b64encode(b).decode()
     return {"v": 1, "kdf": "PBKDF2-SHA256", "iter": iters, "salt": b64(salt), "iv": b64(iv), "ct": b64(ct)}
-
-import base64
-def base64_std(b): return base64.b64encode(b).decode()
 
 # ---------------- fetch FINAL secondary trackers from Gmail (one per MOC) ----------------
 def fetch_finals_from_gmail():
-    """Scan faijan.labs inbox for 'Secondary Tracker ... FINAL_REPORT .xlsb'
-    attachments, keep the newest mail's copy per MOC. Returns {filename: bytes}."""
     user = os.environ["GMAIL_USER"]; pw = os.environ["GMAIL_APP_PASSWORD"]
     M = imaplib.IMAP4_SSL("imap.gmail.com"); M.login(user, pw); M.select("INBOX")
     uids = []
     try:
-        typ, data = M.uid("SEARCH", None, "X-GM-RAW",
-                          '"has:attachment filename:xlsb FINAL_REPORT"')
+        typ, data = M.uid("SEARCH", None, "X-GM-RAW", '"has:attachment filename:xlsb FINAL_REPORT"')
         if typ == "OK":
             uids = data[0].split()
     except Exception as e:
@@ -133,7 +148,6 @@ def fetch_finals_from_gmail():
     return {fn: b for (b, fn, _) in found.values()}
 
 def main():
-    # Local mode (HISTORY_DIR set) is for testing; default = read FINAL trackers from Gmail.
     hdir = os.environ.get("HISTORY_DIR")
     if hdir:
         sources = [(os.path.basename(p), p) for p in sorted(glob.glob(os.path.join(hdir, "*.xlsb")))]
@@ -145,28 +159,51 @@ def main():
             print("No FINAL_REPORT secondary trackers found in faijan.labs inbox."); return
         sources = [(fn, io.BytesIO(b)) for fn, b in finals.items()]
 
-    mocs = {}            # code -> info
-    emp_moc, rs_moc = {}, {}   # name -> {code: raw metrics}
+    bymoc = {}   # code -> (info, sg_df)
     for fname, src in sources:
         info = moc_info(fname)
         if not info:
             print("Skipping (no MOC in name):", fname); continue
-        code = info["code"]; mocs[code] = info
-        sg = parse_file(src)
-        for e, d in sg.groupby("Emp Name"):
-            emp_moc.setdefault(str(e).strip(), {})[code] = metrics(d)
-        for rn, d in sg.groupby("RS Name"):
-            rs_moc.setdefault(str(rn).strip(), {})[code] = metrics(d)
-
-    if not mocs:
+        bymoc[info["code"]] = (info, parse_file(src))
+    if not bymoc:
         print("No valid MOC files found."); return
 
-    moclist = sorted(mocs.values(), key=lambda i: (i["yy"], i["mm"]))
+    codes = sorted(bymoc, key=lambda c: (bymoc[c][0]["yy"], bymoc[c][0]["mm"]))
+    periods = []
+
+    # one period per MOC
+    for c in codes:
+        info, sg = bymoc[c]
+        periods.append({"key": c, "label": info["label"], "kind": "moc", "q": info["q"],
+                        "updated_at": "Final secondary tracker", "tables": compute_tables(sg)})
+
+    # quarter roll-ups (zero out "yesterday" — meaningless across months)
+    def concat(cs):
+        parts = []
+        for c in cs:
+            d = bymoc[c][1].copy(); d["Yest Ach"] = 0; parts.append(d)
+        return pd.concat(parts, ignore_index=True)
+
+    qg = defaultdict(list)
+    for c in codes:
+        qg[bymoc[c][0]["q"]].append(c)
+    for q in sorted(qg, key=lambda s: (int(s.split("-")[1]), QORD.get(s.split("-")[0], 9))):
+        months = ", ".join(bymoc[c][0]["label"].split()[0] for c in qg[q])
+        periods.append({"key": q, "label": q, "kind": "quarter",
+                        "updated_at": f"{len(qg[q])} MOCs: {months}", "tables": compute_tables(concat(qg[q]))})
+
+    # year roll-ups
+    yg = defaultdict(list)
+    for c in codes:
+        yg[bymoc[c][0]["year"]].append(c)
+    for y in sorted(yg):
+        periods.append({"key": "Y" + y, "label": "Year " + y, "kind": "year",
+                        "updated_at": f"{len(yg[y])} MOCs", "tables": compute_tables(concat(yg[y]))})
+
     hist = {
         "generated": datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30))).strftime("%d %b %Y, %I:%M %p IST"),
-        "mocs": [{"code": i["code"], "label": i["label"], "year": i["year"], "q": i["q"]} for i in moclist],
-        "employees": {e: build_entity(bc, mocs) for e, bc in emp_moc.items()},
-        "rs": {r: build_entity(bc, mocs) for r, bc in rs_moc.items()},
+        "type": "secondary",
+        "periods": periods,
     }
     txt = json.dumps(hist, ensure_ascii=False, separators=(",", ":"))
     data_hash = hashlib.sha256(txt.encode("utf-8")).hexdigest()
@@ -176,8 +213,8 @@ def main():
     enc = encrypt(txt, os.environ["DATA_KEY"])
     open(ENC_PATH, "w").write(json.dumps(enc))
     open(HASH_PATH, "w").write(data_hash)
-    print(f"Built history.enc — {len(mocs)} MOCs {[m['label'] for m in moclist]}, "
-          f"{len(hist['employees'])} employees, {len(hist['rs'])} RS ({len(txt)/1e6:.2f} MB json)")
+    nmoc = sum(1 for p in periods if p["kind"] == "moc")
+    print(f"Built history.enc — {nmoc} MOCs, {len(periods)} periods ({len(txt)/1e6:.2f} MB json)")
 
 if __name__ == "__main__":
     main()
