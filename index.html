@@ -1627,7 +1627,8 @@ function histRender(){
     const spark=covSpark(mocs.map(c=>e.byMoc[c].sec_ach),150,28);
     const rowf=(label,o,cls)=>'<tr'+(cls?' class="'+cls+'"':'')+'><td class="l">'+esc(label)+'</td><td>'+sgLakh(o.sec_tgt)+'</td><td class="b">'+sgLakh(o.sec_ach)+'</td><td>'+sgAch(o.sec_pct)+'</td><td>'+sgAch(o.pri_pct)+'</td></tr>';
     const rows=mocs.map(c=>rowf(codeLabel[c]||c,e.byMoc[c],'')).join('');
-    const qr=Object.keys(e.quarters||{}).sort().map(q=>rowf(q,e.quarters[q],'et')).join('');
+    const QORD={MQ:1,JQ:2,SQ:3,DQ:4}; const qkey=s=>{const p=String(s).split('-');return (parseInt(p[1])||0)*10+(QORD[p[0]]||0);};
+    const qr=Object.keys(e.quarters||{}).sort((a,b)=>qkey(a)-qkey(b)).map(q=>rowf(q,e.quarters[q],'et')).join('');
     const yr=Object.keys(e.years||{}).sort().map(y=>rowf('Year '+y,e.years[y],'gt')).join('');
     body.innerHTML=toggle+'<button class="btn btn-line btn-sm" onclick="histSel=null;histRender()">\u2190 Back</button>'
       +'<div class="card" style="background:linear-gradient(135deg,#0f3d8f,#0a2a63);border:none;color:#fff;margin:8px 0"><p class="ttl" style="color:#fff">'+esc(histSel)+'</p><p class="sub" style="color:rgba(255,255,255,.8);margin:2px 0 0">Secondary achievement trend</p><div style="margin-top:6px">'+spark+'</div></div>'

@@ -10,8 +10,8 @@ Env vars:
   HISTORY_DIR    -> folder of final-tracker .xlsb files (default: <repo>/history_src)
 
 Each file = one MOC; the MOC is read from the filename (…MOC_<mm><yy>…).
-Quarter mapping: a MOC is bucketed by its label month — Jan-Mar=Q1, Apr-Jun=Q2,
-Jul-Sep=Q3, Oct-Dec=Q4 (e.g. 'Dec 2026' -> Q4-26, year 2026).
+Quarter mapping (Faijan's fiscal quarters, named by ending month): Jan-Mar=MQ,
+Apr-Jun=JQ, Jul-Sep=SQ, Oct-Dec=DQ (e.g. 'Dec 2026' -> DQ-26, year 2026).
 """
 import os, re, glob, json, hashlib, datetime
 import pandas as pd, numpy as np
@@ -53,7 +53,7 @@ def withpct(m):
     return m
 
 def moc_info(fn):
-    m = re.search(r"MOC[_ ]?(\d{2})(\d{2})", fn or "")
+    m = re.search(r"MOC[ _]?(\d{2})[\u2019'_ ]?(\d{2})", fn or "")
     if not m:
         return None
     mm, yy = int(m.group(1)), int(m.group(2))
@@ -62,8 +62,11 @@ def moc_info(fn):
         label = datetime.date(year, mm, 1).strftime("%b %Y")
     except Exception:
         return None
+    # Faijan's fiscal quarters, named by the month the quarter ENDS in:
+    # MQ=Jan-Mar, JQ=Apr-Jun, SQ=Jul-Sep, DQ=Oct-Dec
+    qname = {1:"MQ",2:"MQ",3:"MQ",4:"JQ",5:"JQ",6:"JQ",7:"SQ",8:"SQ",9:"SQ",10:"DQ",11:"DQ",12:"DQ"}[mm]
     return {"code": f"{mm:02d}'{yy:02d}", "label": label, "year": str(year),
-            "q": f"Q{(mm-1)//3+1}-{yy:02d}", "mm": mm, "yy": yy}
+            "q": f"{qname}-{yy:02d}", "mm": mm, "yy": yy}
 
 def build_entity(bycode, mocs):
     byMoc = {c: withpct(m) for c, m in bycode.items()}

@@ -1,0 +1,46 @@
+name: Build History
+
+on:
+  workflow_dispatch:            # run by hand from the Actions tab
+  push:
+    paths:
+      - 'history_src/**'        # rebuild whenever a new final tracker is added
+      - 'scripts/build_history.py'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: history
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install deps
+        run: pip install pandas pyxlsb openpyxl cryptography
+
+      - name: Build history
+        env:
+          DATA_KEY: ${{ secrets.DATA_KEY }}
+          HISTORY_DIR: history_src
+        run: python scripts/build_history.py
+
+      - name: Commit if changed
+        run: |
+          git config user.name "sgsa-bot"
+          git config user.email "sgsa-bot@users.noreply.github.com"
+          git add history.enc history.hash 2>/dev/null || true
+          if git diff --cached --quiet; then
+            echo "No change to publish."
+          else
+            git commit -m "Rebuild history data"
+            git push
+          fi
