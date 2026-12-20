@@ -214,6 +214,7 @@
       <span class="x" onclick="dismissTip()">×</span>
       <b>Make it an app:</b> in Chrome tap ⋮ (menu) → <b>Install app / Add to Home screen</b>.
     </div>
+    <div id="alertBanner"></div>
     <div class="tiles" id="homeTiles"></div>
     <div id="homeBody"></div>
   </section>
@@ -254,6 +255,14 @@
       <p class="ttl">🏪 Outlets & Coverage</p>
       <p class="sub">Outlet lookup & sales trend, salesman & beat coverage, gaps, territory trends.</p>
     </div>
+    <div class="card tap" onclick="go('history')">
+      <p class="ttl">📈 History & performance</p>
+      <p class="sub">Each employee & RS, MOC by MOC, with quarterly and yearly roll-ups.</p>
+    </div>
+    <div class="card tap" onclick="go('alerts')">
+      <p class="ttl">🔔 Alerts</p>
+      <p class="sub">Secondary-target changes after finalize, and other notifications.</p>
+    </div>
     <h2 class="sec">Data & Backup</h2>
     <div class="card">
       <p class="ttl">Backup your data</p>
@@ -290,13 +299,25 @@
       📧 <a href="mailto:faijan.labs@gmail.com">faijan.labs@gmail.com</a><br>
       📱 <a href="tel:+919978855728">+91 99788 55728</a>
     </div>
-    <div class="ver">My Work Desk · v2.4 (web)</div>
+    <div class="ver">My Work Desk · v2.5 (web)</div>
   </section>
 
   <!-- OUTLETS -->
   <section class="view" id="v-outlets">
     <h2 class="sec">Outlets & Coverage</h2>
     <div id="outletsBody"></div>
+  </section>
+
+  <!-- HISTORY -->
+  <section class="view" id="v-history">
+    <h2 class="sec">History & performance</h2>
+    <div id="historyBody"></div>
+  </section>
+
+  <!-- ALERTS -->
+  <section class="view" id="v-alerts">
+    <h2 class="sec">Alerts</h2>
+    <div id="alertsBody"></div>
   </section>
 </main>
 
@@ -331,6 +352,8 @@ let DB = load();
 let cur = 'home';
 let filter = { targets:'PRP', prospects:'All', team:'All', todos:'Open' };
 let sgsaMode='sec';
+let sgMoc=null, misMoc=null;
+let histMode='emp', histSel=null, histQuery='';
 let covMode='pulse',covDim=null;
 let covFilters=[];
 
@@ -364,7 +387,7 @@ function go(v){
   cur=v; bulkNote='';
   document.querySelectorAll('.view').forEach(s=>s.classList.toggle('active', s.id==='v-'+v));
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on', b.dataset.view===v));
-  document.getElementById('fab').style.display = (v==='home'||v==='more'||v==='sgsa'||v==='outlets') ? 'none':'flex';
+  document.getElementById('fab').style.display = (v==='home'||v==='more'||v==='sgsa'||v==='outlets'||v==='alerts'||v==='history') ? 'none':'flex';
   window.scrollTo(0,0);
   render();
 }
@@ -876,13 +899,15 @@ function setFilter(k,v){ filter[k]=v; render(); }
 
 /* ---------- master render ---------- */
 function render(){
-  if(cur==='home') renderHome();
+  if(cur==='home'){ renderHome(); checkAlertsBadge(); }
   else if(cur==='targets') renderTargets();
   else if(cur==='prospects') renderProspects();
   else if(cur==='team') renderTeam();
   else if(cur==='sgsa') renderSgsa();
   else if(cur==='todo') renderTodo();
   else if(cur==='outlets') renderOutlets();
+  else if(cur==='alerts') renderAlerts();
+  else if(cur==='history') renderHistory();
 }
 
 /* ============================================================
@@ -1349,9 +1374,20 @@ async function renderSgsa(){
   let enc;
   try{ const res=await fetch(file+'?t='+Date.now(), {cache:'no-store'}); if(!res.ok) throw new Error('nodata'); enc=await res.json(); }
   catch(e){ content.innerHTML='<div class="card"><p class="ttl">No data yet</p><p class="sub">Waiting for the first '+(mis?'Daily MIS Execution':'Secondary Tracker')+' update from the cloud job.</p><div class="rowbtns"><button class="btn btn-line btn-sm" onclick="renderSgsa()">\u21bb Try again</button><button class="btn btn-line btn-sm" onclick="sgsaForget()">Change password</button></div></div>'; return; }
-  try{ const d=JSON.parse(await decryptEnc(enc, key)); content.innerHTML=(mis?renderMisData(d):renderSgsaData(d)); }
+  try{
+    const d0=JSON.parse(await decryptEnc(enc, key));
+    const norm = d0.bymoc ? d0 : {updated_at:d0.updated_at, moclist:[{code:(d0.moc||'cur'),label:(d0.moc||'Current')}], bymoc:{[(d0.moc||'cur')]:d0}};
+    const codes = norm.moclist.map(m=>m.code);
+    let sel = mis?misMoc:sgMoc;
+    if(!sel || codes.indexOf(sel)<0) sel = codes[0];   // newest
+    if(mis) misMoc=sel; else sgMoc=sel;
+    const chips = norm.moclist.length>1 ? '<div class="chips" style="margin-bottom:8px">'+norm.moclist.map(m=>'<button class="'+(m.code===sel?'on':'')+'" onclick="sgPickMoc(\''+(mis?'mis':'sec')+'\',this.dataset.c)" data-c="'+esc(m.code)+'">'+esc(m.label)+'</button>').join('')+'</div>' : '';
+    const pm = Object.assign({}, norm.bymoc[sel], {updated_at:norm.updated_at});
+    content.innerHTML = chips + (mis?renderMisData(pm):renderSgsaData(pm));
+  }
   catch(e){ content.innerHTML='<div class="card"><p class="ttl">Could not unlock</p><p class="sub">That password does not match the data. Check it and try again.</p><div class="rowbtns"><button class="btn btn-primary btn-block" onclick="sgsaForget()">Enter password again</button></div></div>'; }
 }
+function sgPickMoc(mode,code){ if(mode==='mis') misMoc=code; else sgMoc=code; renderSgsa(); }
 async function loadQoc(content, key){
   let enc=null;
   try{ const res=await fetch('qoc.enc?t='+Date.now(), {cache:'no-store'}); if(res.ok) enc=await res.json(); }catch(e){}
@@ -1540,6 +1576,74 @@ function saveSyncCfg(){
   syncStatus('Saved. Tap \u201cPush now\u201d to upload this device\u2019s data.');
 }
 
+/* ===================== ALERTS FEED ===================== */
+async function renderAlerts(){
+  const body=document.getElementById('alertsBody'); if(!body) return;
+  const key=localStorage.getItem('mwd_sgsa_key');
+  if(!key){ body.innerHTML='<div class="card"><p class="ttl">Locked</p><p class="sub">Enter your data password on the SGSA tab first.</p></div>'; return; }
+  body.innerHTML='<div class="card"><p class="quiet">Loading alerts\u2026</p></div>';
+  let enc; try{ const r=await fetch('alerts.enc?t='+Date.now(),{cache:'no-store'}); if(!r.ok) throw 0; enc=await r.json(); }
+  catch(e){ body.innerHTML='<div class="card"><p class="ttl">No alerts yet</p><p class="sub">Secondary-target changes (and other alerts) will show here once the cloud job runs. Instant pings also go to your Telegram.</p></div>'; return; }
+  try{ const d=JSON.parse(await decryptEnc(enc,key)); const a=d.alerts||[];
+    if(a.length) localStorage.setItem('mwd_alerts_seen', a[0].ts||'');
+    const bn=document.getElementById('alertBanner'); if(bn) bn.innerHTML='';
+    if(!a.length){ body.innerHTML='<div class="card"><p class="ttl">No alerts yet</p><p class="sub">All quiet. Target changes after the 25th will appear here.</p></div>'; return; }
+    body.innerHTML='<p class="mut" style="padding:2px 2px 8px">'+a.length+' alerts \u00b7 updated '+esc(d.updated_at||'')+'</p>'+a.map(x=>
+      '<div class="card ocard"><div class="orow"><div style="flex:1;min-width:0"><p class="ttl" style="margin:0;font-size:14px">'+esc(x.title||x.type||'Alert')+'</p>'
+      +(x.detail?'<p class="sub" style="margin:3px 0 0">'+esc(x.detail)+'</p>':'')+'</div>'
+      +(x.after25?'<span style="background:#fdecec;color:#c0392b;font-size:10px;font-weight:700;padding:3px 7px;border-radius:999px;white-space:nowrap">after finalize</span>':'')+'</div>'
+      +'<p class="mut" style="margin:6px 0 0;font-size:10.5px">'+esc(String(x.ts||'').replace('T',' ').slice(0,16))+(x.moc?' \u00b7 MOC '+esc(x.moc):'')+'</p></div>').join('');
+  }catch(e){ body.innerHTML='<div class="card"><p class="ttl">Could not unlock</p><p class="sub">That password does not match the data.</p></div>'; }
+}
+async function checkAlertsBadge(){
+  const el=document.getElementById('alertBanner'); const key=localStorage.getItem('mwd_sgsa_key');
+  if(!el||!key) return;
+  try{ const r=await fetch('alerts.enc?t='+Date.now(),{cache:'no-store'}); if(!r.ok) return;
+    const d=JSON.parse(await decryptEnc(await r.json(),key)); const a=d.alerts||[]; if(!a.length) return;
+    const seen=localStorage.getItem('mwd_alerts_seen')||''; const n=a.filter(x=>(x.ts||'')>seen).length;
+    if(n>0) el.innerHTML='<div class="card tap" style="background:#fff6f6;border-color:#f3c9c9" onclick="go(\'alerts\')"><p class="ttl" style="color:#c0392b;margin:0">\ud83d\udd14 '+n+' new alert'+(n>1?'s':'')+'</p><p class="sub" style="margin:3px 0 0">'+esc(a[0].title||'')+' \u2014 tap to view</p></div>';
+  }catch(e){}
+}
+/* ===================== HISTORY (per employee / RS) ===================== */
+async function renderHistory(){
+  const body=document.getElementById('historyBody'); if(!body) return;
+  const key=localStorage.getItem('mwd_sgsa_key');
+  if(!key){ body.innerHTML='<div class="card"><p class="ttl">Locked</p><p class="sub">Enter your data password on the SGSA tab first.</p></div>'; return; }
+  if(!window.__HIST){
+    body.innerHTML='<div class="card"><p class="quiet">Loading history\u2026</p></div>';
+    try{ const r=await fetch('history.enc?t='+Date.now(),{cache:'no-store'}); if(!r.ok) throw 0; window.__HIST=JSON.parse(await decryptEnc(await r.json(),key)); }
+    catch(e){ body.innerHTML='<div class="card"><p class="ttl">No history yet</p><p class="sub">Send the final secondary tracker for each 2026 MOC and this fills with each employee\u2019s and RS\u2019s MOC-by-MOC, quarterly and yearly performance.</p></div>'; return; }
+  }
+  histRender();
+}
+function histRender(){
+  const H=window.__HIST, body=document.getElementById('historyBody'); if(!body||!H) return;
+  const ent = histMode==='emp'?(H.employees||{}):(H.rs||{});
+  const codeLabel={}; (H.mocs||[]).forEach(m=>codeLabel[m.code]=m.label);
+  const toggle='<div class="chips sgmode"><button class="'+(histMode==='emp'?'on':'')+'" onclick="histMode=\'emp\';histSel=null;histRender()">Employees</button><button class="'+(histMode==='rs'?'on':'')+'" onclick="histMode=\'rs\';histSel=null;histRender()">RS</button></div>';
+  if(histSel && ent[histSel]){
+    const e=ent[histSel];
+    const mocs=(H.mocs||[]).map(m=>m.code).filter(c=>e.byMoc&&e.byMoc[c]);
+    const spark=covSpark(mocs.map(c=>e.byMoc[c].sec_ach),150,28);
+    const rowf=(label,o,cls)=>'<tr'+(cls?' class="'+cls+'"':'')+'><td class="l">'+esc(label)+'</td><td>'+sgLakh(o.sec_tgt)+'</td><td class="b">'+sgLakh(o.sec_ach)+'</td><td>'+sgAch(o.sec_pct)+'</td><td>'+sgAch(o.pri_pct)+'</td></tr>';
+    const rows=mocs.map(c=>rowf(codeLabel[c]||c,e.byMoc[c],'')).join('');
+    const qr=Object.keys(e.quarters||{}).sort().map(q=>rowf(q,e.quarters[q],'et')).join('');
+    const yr=Object.keys(e.years||{}).sort().map(y=>rowf('Year '+y,e.years[y],'gt')).join('');
+    body.innerHTML=toggle+'<button class="btn btn-line btn-sm" onclick="histSel=null;histRender()">\u2190 Back</button>'
+      +'<div class="card" style="background:linear-gradient(135deg,#0f3d8f,#0a2a63);border:none;color:#fff;margin:8px 0"><p class="ttl" style="color:#fff">'+esc(histSel)+'</p><p class="sub" style="color:rgba(255,255,255,.8);margin:2px 0 0">Secondary achievement trend</p><div style="margin-top:6px">'+spark+'</div></div>'
+      +'<div class="card" style="padding:0;overflow:hidden"><div class="sgwrap"><table class="sgt sgt2"><tr><th class="l">Period</th><th>Sec Tgt</th><th>Sec Ach</th><th>Sec%</th><th>Pri%</th></tr>'+rows+qr+yr+'</table></div></div>';
+    return;
+  }
+  const names=Object.keys(ent);
+  const q=(histQuery||'').toLowerCase().trim();
+  const latest=(H.mocs&&H.mocs.length)?H.mocs[H.mocs.length-1].code:null;
+  const sa=n=> (latest&&ent[n].byMoc&&ent[n].byMoc[latest])?ent[n].byMoc[latest].sec_ach:0;
+  let list=names.filter(n=>!q||n.toLowerCase().includes(q)).sort((a,b)=>sa(b)-sa(a));
+  body.innerHTML=toggle+'<div class="card" style="padding:10px;margin-bottom:8px"><input id="histQ" placeholder="Search '+(histMode==='emp'?'employee':'RS')+'" value="'+esc(histQuery||'')+'" oninput="histQuery=this.value;clearTimeout(window.__ht);window.__ht=setTimeout(histRender,200)"></div>'
+   +'<p class="mut" style="padding:2px 2px 8px">'+list.length+' '+(histMode==='emp'?'employees':'RS')+' \u00b7 tap for MOC / quarter / year</p>'
+   +list.slice(0,120).map(n=>{ const o=latest&&ent[n].byMoc&&ent[n].byMoc[latest]; return '<div class="card ocard tap" data-n="'+esc(n)+'" onclick="histSel=this.dataset.n;histRender()"><div class="orow"><div style="flex:1;min-width:0"><p class="ttl" style="margin:0">'+esc(n)+'</p><p class="sub" style="margin:2px 0 0">'+(o?'latest sec '+sgAch(o.sec_pct):'\u2014')+'</p></div><div class="mut" style="font-size:11px">open \u2192</div></div></div>'; }).join('');
+}
+
 /* ---------- PWA install ---------- */
 let deferredPrompt=null;
 window.addEventListener('beforeinstallprompt',e=>{ e.preventDefault(); deferredPrompt=e; showInstallBtn(); });
@@ -1571,6 +1675,7 @@ if(localStorage.getItem('mwd_tip')) document.getElementById('installTip').style.
 maybeSeed();
 renderHeader();
 render();
+checkAlertsBadge();
 (function(){ var u=document.getElementById('syncUrl'); if(u) u.value=localStorage.getItem('mwd_sync_url')||''; var s=document.getElementById('syncSecret'); if(s) s.value=localStorage.getItem('mwd_sync_secret')||''; })();
 syncPull();
 </script>

@@ -20,8 +20,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENC_PATH  = os.path.join(ROOT, "sgsa.enc")
 HASH_PATH = os.path.join(ROOT, "sgsa.hash")
 
-# ---------------- fetch newest Secondary Tracker .xlsb ----------------
-def fetch_xlsb_from_gmail():
+# ---------------- fetch latest Secondary Tracker .xlsb PER MOC ----------------
+def fetch_all_mocs_from_gmail():
     user = os.environ["GMAIL_USER"]; pw = os.environ["GMAIL_APP_PASSWORD"]
     M = imaplib.IMAP4_SSL("imap.gmail.com")
     M.login(user, pw)
@@ -35,11 +35,11 @@ def fetch_xlsb_from_gmail():
     except Exception as e:
         print("X-GM-RAW search failed, falling back:", e)
     if not uids:  # fallback: recent messages, filter in code
-        since = (datetime.date.today() - datetime.timedelta(days=20)).strftime("%d-%b-%Y")
+        since = (datetime.date.today() - datetime.timedelta(days=25)).strftime("%d-%b-%Y")
         typ, data = M.uid("SEARCH", None, f'(SINCE {since})')
         uids = data[0].split() if typ == "OK" else []
-    # newest first
-    for uid in reversed(uids):
+    found = {}   # MOC label -> (payload, fn, mdate); keep the newest mail per MOC
+    for uid in reversed(uids):  # newest first
         typ, data = M.uid("FETCH", uid, "(RFC822)")
         if typ != "OK" or not data or not data[0]:
             continue
@@ -48,12 +48,16 @@ def fetch_xlsb_from_gmail():
         for part in msg.walk():
             fn = part.get_filename()
             if fn and fn.lower().endswith(".xlsb") and "secondary" in fn.lower():
+                label = moc_from_name(fn) or "Unknown"
+                if label in found:
+                    continue  # already have a newer file for this MOC
                 payload = part.get_payload(decode=True)
                 if payload:
-                    M.logout()
-                    return payload, fn, mdate
+                    found[label] = (payload, fn, mdate)
     M.logout()
-    raise RuntimeError("No Secondary Tracker .xlsb found in faijan.labs inbox.")
+    if not found:
+        raise RuntimeError("No Secondary Tracker .xlsb found in faijan.labs inbox.")
+    return found
 
 # ---------------- compute the 3 SGSA tables ----------------
 def compute(xlsb_bytes):
@@ -109,6 +113,12 @@ def moc_from_name(fn):
             pass
     return ""
 
+def moc_ym(fn):
+    m = re.search(r"MOC[_ ]?(\d{2})(\d{2})", fn or "")
+    if m:
+        return (2000+int(m.group(2)), int(m.group(1)))
+    return (0, 0)
+
 # ---------------- encrypt ----------------
 def encrypt(plaintext, password, iters=150000):
     salt=os.urandom(16); iv=os.urandom(12)
@@ -120,27 +130,34 @@ def encrypt(plaintext, password, iters=150000):
 def main():
     local = os.environ.get("SGSA_LOCAL_FILE")
     if local:
-        xlsb = open(local,"rb").read(); fn = os.path.basename(local); mdate = ""
+        fn = os.path.basename(local)
+        files = { (moc_from_name(fn) or "Current"): (open(local,"rb").read(), fn, "") }
     else:
-        xlsb, fn, mdate = fetch_xlsb_from_gmail()
-    tables = compute(xlsb)
+        files = fetch_all_mocs_from_gmail()
 
-    data_hash = hashlib.sha256(json.dumps(tables, sort_keys=True).encode()).hexdigest()
+    ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+    bymoc = {}
+    for label, (xlsb, fn, mdate) in files.items():
+        bymoc[label] = {"mail_date": mdate, "source_file": fn, "moc": label,
+                        "ym": list(moc_ym(fn)), "tables": compute(xlsb)}
+
+    data_hash = hashlib.sha256(json.dumps(bymoc, sort_keys=True).encode()).hexdigest()
     old_hash = open(HASH_PATH).read().strip() if os.path.exists(HASH_PATH) else ""
     if data_hash == old_hash:
         print("No change in SGSA data — skipping."); return
 
-    ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
-    payload = {
-        "updated_at": datetime.datetime.now(ist).strftime("%d %b %Y, %I:%M %p IST"),
-        "mail_date": mdate, "source_file": fn, "moc": moc_from_name(fn),
-        "tables": tables,
-    }
+    order = sorted(bymoc.keys(), key=lambda L: tuple(bymoc[L]["ym"]), reverse=True)  # newest first
+    moclist = [{"code": L, "label": L + (" (final)" if i > 0 else ""), "ym": bymoc[L]["ym"]}
+               for i, L in enumerate(order)]
+    payload = {"updated_at": datetime.datetime.now(ist).strftime("%d %b %Y, %I:%M %p IST"),
+               "moclist": moclist, "bymoc": bymoc}
     enc = encrypt(json.dumps(payload, ensure_ascii=False), os.environ["DATA_KEY"])
     open(ENC_PATH,"w").write(json.dumps(enc))
     open(HASH_PATH,"w").write(data_hash)
-    print(f"Updated SGSA ({fn}) — DC D+F+NUTS {tables['dc_dfn']['total']['sec_pct']}%, "
-          f"DC PP {tables['dc_pp']['total']['sec_pct']}%, OFM {tables['ofm']['total']['sec_pct']}%")
+    nt = bymoc[order[0]]["tables"]
+    print(f"Updated SGSA — {len(order)} MOC(s): {', '.join(order)}. Newest {order[0]}: "
+          f"DC D+F+NUTS {nt['dc_dfn']['total']['sec_pct']}%, DC PP {nt['dc_pp']['total']['sec_pct']}%, "
+          f"OFM {nt['ofm']['total']['sec_pct']}%")
 
 if __name__ == "__main__":
     main()

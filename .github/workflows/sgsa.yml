@@ -42,6 +42,16 @@ jobs:
           DATA_KEY: ${{ secrets.DATA_KEY }}
         run: python scripts/update_mis.py
 
+      - name: Detect secondary target changes
+        continue-on-error: true
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          DATA_KEY: ${{ secrets.DATA_KEY }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT: ${{ secrets.TELEGRAM_CHAT }}
+        run: python scripts/update_targets.py
+
       - name: Build QOC dashboard (Part A)
         continue-on-error: true
         env:
@@ -62,10 +72,10 @@ jobs:
         run: |
           git config user.name "sgsa-bot"
           git config user.email "sgsa-bot@users.noreply.github.com"
-          git add sgsa.enc sgsa.hash mis.enc mis.hash qoc.enc qoc.hash coverage.enc coverage.hash 2>/dev/null || true
+          git add sgsa.enc sgsa.hash mis.enc mis.hash qoc.enc qoc.hash coverage.enc coverage.hash alerts.enc alerts.hash alerts.json targets_snapshot.json 2>/dev/null || true
           if git diff --cached --quiet; then
             echo "No change to publish."
           else
-            git commit -m "Update SGSA + MIS + QOC + Coverage data"
+            git commit -m "Update SGSA + MIS + QOC + Coverage + Alerts data"
             git push
           fi

@@ -28,7 +28,7 @@ ME_T="ME Seatfill TGT"; ME_A="ME Seatfill Ach."; LY="UBC LY till dt."; CY="UBC C
 NUMCOLS=[ECO_T,ECO_A,TA_T,TA_A,S2_T,S2_A,MD_T,MD_A,ME_T,ME_A,LY,CY]
 
 # ---------------- fetch newest Daily MIS Execution .xlsx ----------------
-def fetch_xlsx_from_gmail():
+def fetch_all_mocs_from_gmail():
     user = os.environ["GMAIL_USER"]; pw = os.environ["GMAIL_APP_PASSWORD"]
     M = imaplib.IMAP4_SSL("imap.gmail.com")
     M.login(user, pw); M.select("INBOX")
@@ -44,6 +44,7 @@ def fetch_xlsx_from_gmail():
         since = (datetime.date.today() - datetime.timedelta(days=20)).strftime("%d-%b-%Y")
         typ, data = M.uid("SEARCH", None, f'(SINCE {since})')
         uids = data[0].split() if typ == "OK" else []
+    found = {}   # MOC label -> (payload, fn, mdate); newest mail per MOC
     for uid in reversed(uids):
         typ, data = M.uid("FETCH", uid, "(RFC822)")
         if typ != "OK" or not data or not data[0]:
@@ -53,11 +54,16 @@ def fetch_xlsx_from_gmail():
         for part in msg.walk():
             fn = part.get_filename()
             if fn and fn.lower().endswith(".xlsx") and "mis" in fn.lower():
+                label = moc_from_name(fn) or "Unknown"
+                if label in found:
+                    continue
                 payload = part.get_payload(decode=True)
                 if payload:
-                    M.logout(); return payload, fn, mdate
+                    found[label] = (payload, fn, mdate)
     M.logout()
-    raise RuntimeError("No Daily MIS Execution .xlsx found in faijan.labs inbox.")
+    if not found:
+        raise RuntimeError("No Daily MIS Execution .xlsx found in faijan.labs inbox.")
+    return found
 
 # ---------------- compute SGSA FF tables ----------------
 def _rsname(s):
@@ -115,6 +121,11 @@ def moc_from_name(fn):
         except Exception: pass
     return ""
 
+def moc_ym(fn):
+    m = re.search(r"MOC[_ ]?(\d{2})(\d{2})", fn or "", re.I)
+    if m: return (2000+int(m.group(2)), int(m.group(1)))
+    return (0, 0)
+
 def encrypt(plaintext, password, iters=150000):
     salt=os.urandom(16); iv=os.urandom(12)
     key=PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=iters).derive(password.encode())
@@ -125,27 +136,33 @@ def encrypt(plaintext, password, iters=150000):
 def main():
     local = os.environ.get("MIS_LOCAL_FILE")
     if local:
-        xlsx = open(local,"rb").read(); fn = os.path.basename(local); mdate = ""
+        fn = os.path.basename(local)
+        files = { (moc_from_name(fn) or "Current"): (open(local,"rb").read(), fn, "") }
     else:
-        xlsx, fn, mdate = fetch_xlsx_from_gmail()
-    tables = compute(xlsx)
+        files = fetch_all_mocs_from_gmail()
 
-    data_hash = hashlib.sha256(json.dumps(tables, sort_keys=True).encode()).hexdigest()
+    ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+    bymoc = {}
+    for label, (xlsx, fn, mdate) in files.items():
+        bymoc[label] = {"mail_date": mdate, "source_file": fn, "moc": label,
+                        "ym": list(moc_ym(fn)), "tables": compute(xlsx)}
+
+    data_hash = hashlib.sha256(json.dumps(bymoc, sort_keys=True).encode()).hexdigest()
     old_hash = open(HASH_PATH).read().strip() if os.path.exists(HASH_PATH) else ""
     if data_hash == old_hash:
         print("No change in MIS data — skipping."); return
 
-    ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
-    payload = {
-        "updated_at": datetime.datetime.now(ist).strftime("%d %b %Y, %I:%M %p IST"),
-        "mail_date": mdate, "source_file": fn, "moc": moc_from_name(fn),
-        "tables": tables,
-    }
+    order = sorted(bymoc.keys(), key=lambda L: tuple(bymoc[L]["ym"]), reverse=True)
+    moclist = [{"code": L, "label": L + (" (final)" if i > 0 else ""), "ym": bymoc[L]["ym"]}
+               for i, L in enumerate(order)]
+    payload = {"updated_at": datetime.datetime.now(ist).strftime("%d %b %Y, %I:%M %p IST"),
+               "moclist": moclist, "bymoc": bymoc}
     enc = encrypt(json.dumps(payload, ensure_ascii=False), os.environ["DATA_KEY"])
     open(ENC_PATH,"w").write(json.dumps(enc))
     open(HASH_PATH,"w").write(data_hash)
-    print(f"Updated MIS ({fn}) — SGSA ECO {tables['all_total']['eco_p']}%, "
-          f"D+F+NUTS ECO {tables['dfn']['total']['eco_p']}%, PP ECO {tables['pp']['total']['eco_p']}%")
+    nt = bymoc[order[0]]["tables"]
+    print(f"Updated MIS — {len(order)} MOC(s): {', '.join(order)}. Newest {order[0]}: "
+          f"SGSA ECO {nt['all_total']['eco_p']}%, D+F+NUTS {nt['dfn']['total']['eco_p']}%, PP {nt['pp']['total']['eco_p']}%")
 
 if __name__ == "__main__":
     main()
