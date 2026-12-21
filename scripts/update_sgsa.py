@@ -63,8 +63,11 @@ def fetch_all_mocs_from_gmail():
 def compute(xlsb_bytes):
     df = pd.read_excel(io.BytesIO(xlsb_bytes), sheet_name="RS BASE ", engine="pyxlsb", header=0)
     df.columns = [str(c).strip() for c in df.columns]
+    # Older trackers (early-2026) lack Channel / primary columns — tolerate them.
+    if "Channel" not in df.columns: df["Channel"] = "DC"
+    if "Basepack Plg" not in df.columns: df["Basepack Plg"] = ""
     for c in ["PRI TGT","PRI ACH","SEC TGT","SEC ACH","Yest Ach"]:
-        df[c] = pd.to_numeric(df[c], errors="coerce").fillna(0)
+        df[c] = pd.to_numeric(df[c], errors="coerce").fillna(0.0) if c in df.columns else 0.0
     for c in ["Area","Channel","Basepack Plg","Emp Name"]:
         df[c] = df[c].astype(str).str.strip()
     sg = df[(df["Area"].str.upper()=="SGSA") & (df["Emp Name"]!="") & (df["Emp Name"].str.lower()!="nan")].copy()
@@ -134,6 +137,10 @@ def main():
         files = { (moc_from_name(fn) or "Current"): (open(local,"rb").read(), fn, "") }
     else:
         files = fetch_all_mocs_from_gmail()
+        # The live SGSA tab only needs the running MOC + the just-closed one.
+        # Keep the 2 newest by MOC month so historical finals (forwarded for the
+        # History feature) don't clutter the tab or break on old formats.
+        files = dict(sorted(files.items(), key=lambda kv: moc_ym(kv[1][1]), reverse=True)[:2])
 
     ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
     bymoc = {}

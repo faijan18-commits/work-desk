@@ -140,6 +140,8 @@ def main():
         files = { (moc_from_name(fn) or "Current"): (open(local,"rb").read(), fn, "") }
     else:
         files = fetch_all_mocs_from_gmail()
+        # Keep only the 2 newest MOCs (running + just-closed) for the live tab.
+        files = dict(sorted(files.items(), key=lambda kv: moc_ym(kv[1][1]), reverse=True)[:2])
 
     ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
     bymoc = {}
