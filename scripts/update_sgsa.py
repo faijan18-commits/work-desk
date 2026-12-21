@@ -76,9 +76,9 @@ def compute(xlsb_bytes):
 
     pct = lambda a,t: round(a/t*100,1) if t else 0.0
     def agg(d):
-        return dict(pri_tgt=round(d["PRI TGT"].sum(),1), pri_ach=round(d["PRI ACH"].sum(),1),
-                    sec_tgt=round(d["SEC TGT"].sum(),1), sec_ach=round(d["SEC ACH"].sum(),1),
-                    yest=round(d["Yest Ach"].sum(),1))
+        return dict(pri_tgt=round(float(d["PRI TGT"].sum()),1), pri_ach=round(float(d["PRI ACH"].sum()),1),
+                    sec_tgt=round(float(d["SEC TGT"].sum()),1), sec_ach=round(float(d["SEC ACH"].sum()),1),
+                    yest=round(float(d["Yest Ach"].sum()),1))
     def row(a):
         a["pri_pct"]=pct(a["pri_ach"],a["pri_tgt"]); a["sec_pct"]=pct(a["sec_ach"],a["sec_tgt"])
         a["yest_pct"]=pct(a["yest"],a["sec_tgt"]); return a
@@ -108,7 +108,7 @@ def compute(xlsb_bytes):
     return tables
 
 def moc_from_name(fn):
-    m = re.search(r"MOC[_ ]?(\d{2})(\d{2})", fn or "")
+    m = re.search(r"MOC[ _]?(\d{2})[\u2019'_ ]?(\d{2})", fn or "")
     if m:
         mm, yy = int(m.group(1)), int(m.group(2))
         try:
@@ -118,7 +118,7 @@ def moc_from_name(fn):
     return ""
 
 def moc_ym(fn):
-    m = re.search(r"MOC[_ ]?(\d{2})(\d{2})", fn or "")
+    m = re.search(r"MOC[ _]?(\d{2})[\u2019'_ ]?(\d{2})", fn or "")
     if m:
         return (2000+int(m.group(2)), int(m.group(1)))
     return (0, 0)

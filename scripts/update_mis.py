@@ -114,7 +114,7 @@ def compute(xlsx_bytes):
     return tables
 
 def moc_from_name(fn):
-    m = re.search(r"MOC[_ ]?(\d{2})(\d{2})", fn or "", re.I)
+    m = re.search(r"MOC[ _]?(\d{2})[\u2019'_ ]?(\d{2})", fn or "", re.I)
     if m:
         mm, yy = int(m.group(1)), int(m.group(2))
         try: return datetime.date(2000+yy, mm, 1).strftime("%b %Y")
@@ -122,7 +122,7 @@ def moc_from_name(fn):
     return ""
 
 def moc_ym(fn):
-    m = re.search(r"MOC[_ ]?(\d{2})(\d{2})", fn or "", re.I)
+    m = re.search(r"MOC[ _]?(\d{2})[\u2019'_ ]?(\d{2})", fn or "", re.I)
     if m: return (2000+int(m.group(2)), int(m.group(1)))
     return (0, 0)
 
