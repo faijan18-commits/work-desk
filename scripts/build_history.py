@@ -70,6 +70,9 @@ def parse_file(src):
 def compute_tables(sg):
     sg = sg.copy()
     sg["grp"] = np.where(sg["Basepack Plg"].str.upper() == "PP", "PP", "D+F+NUTS")
+    # Channel naming changed mid-2026: "DC" (Jul+) was "NON OFM" in Apr-Jun, and
+    # early months have no channel. Treat anything that isn't OFM as the DC side.
+    isofm = sg["Channel"].astype(str).str.upper().eq("OFM")
     pct = lambda a, t: round(a / t * 100, 1) if t else 0.0
     def agg(d):
         return dict(pri_tgt=round(float(d["PRI TGT"].sum()), 1), pri_ach=round(float(d["PRI ACH"].sum()), 1),
@@ -80,7 +83,7 @@ def compute_tables(sg):
         a["yest_pct"] = pct(a["yest"], a["sec_tgt"]); return a
     tables = {}
     for key, g in [("dc_dfn", "D+F+NUTS"), ("dc_pp", "PP")]:
-        sub = sg[(sg["Channel"] == "DC") & (sg["grp"] == g)]
+        sub = sg[(~isofm) & (sg["grp"] == g)]
         rows = []
         for e, d in sub.groupby("Emp Name"):
             r = row({**agg(d), "emp": e})
@@ -89,7 +92,7 @@ def compute_tables(sg):
             rows.append(r)
         rows.sort(key=lambda r: -r["sec_tgt"])
         tables[key] = {"rows": rows, "total": row(agg(sub))}
-    ofm = sg[sg["Channel"] == "OFM"]; orows = []
+    ofm = sg[isofm]; orows = []
     for e, d in sorted(ofm.groupby("Emp Name"), key=lambda kv: -kv[1]["SEC TGT"].sum()):
         for g, gd in d.groupby("grp"):
             a = row(agg(gd)); a.update(emp=e, group=g, is_tot=False)
