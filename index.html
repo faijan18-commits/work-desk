@@ -353,7 +353,7 @@ let cur = 'home';
 let filter = { targets:'PRP', prospects:'All', team:'All', todos:'Open' };
 let sgsaMode='sec';
 let sgMoc=null, misMoc=null;
-let histTab='sec', histKey=null, histView='period', histWho='emp', histPerson=null, histQ='';
+let histTab='sec', histKey=null, histView='period', histWho='emp', histPerson=null, histQ='', histTargetId='historyBody';
 let covMode='pulse',covDim=null;
 let covFilters=[];
 
@@ -438,7 +438,8 @@ function renderHome(){
   } else {
     h+='<div class="card"><p class="quiet">Nothing due today. Set a "next visit" date on your prospects and they will show up here. 👍</p></div>';
   }
-  document.getElementById('homeBody').innerHTML = h;
+  document.getElementById('homeBody').innerHTML = '<h2 class="sec">QOC \u2014 Part A</h2><div id="homeQoc"><div class="card"><p class="quiet">Loading QOC\u2026</p></div></div>' + h;
+  try{ var _qk=localStorage.getItem('mwd_sgsa_key'), _qe=document.getElementById('homeQoc'); if(_qe){ if(_qk) loadQoc(_qe,_qk); else _qe.innerHTML='<div class="card"><p class="ttl">QOC locked</p><p class="sub">Open the SGSA tab once and enter your data password to see QOC here.</p></div>'; } }catch(_){}
 }
 
 /* ============================================================
@@ -907,7 +908,7 @@ function render(){
   else if(cur==='todo') renderTodo();
   else if(cur==='outlets') renderOutlets();
   else if(cur==='alerts') renderAlerts();
-  else if(cur==='history') renderHistory();
+  else if(cur==='history'){ histTargetId='historyBody'; renderHistory(); }
 }
 
 /* ============================================================
@@ -1365,11 +1366,11 @@ async function renderSgsa(){
   const body=document.getElementById('sgsaBody'); if(!body) return;
   const key=localStorage.getItem('mwd_sgsa_key');
   if(!key){ body.innerHTML=sgsaUnlockForm(); return; }
-  const modes=[['sec','Secondary FF'],['mis','MIS Execution'],['qoc','QOC']];
+  const modes=[['sec','Secondary'],['mis','MIS'],['hist','History']];
   const toggle='<div class="chips sgmode">'+modes.map(x=>'<button class="'+(sgsaMode===x[0]?'on':'')+'" onclick="sgsaSetMode(\''+x[0]+'\')">'+x[1]+'</button>').join('')+'</div>';
   body.innerHTML=toggle+'<div id="sgContent"><div class="card"><p class="quiet">Loading\u2026</p></div></div>';
   const content=document.getElementById('sgContent');
-  if(sgsaMode==='qoc') return loadQoc(content, key);
+  if(sgsaMode==='hist'){ histTargetId='sgContent'; return renderHistory(); }
   const mis=sgsaMode==='mis';
   const file=mis?'mis.enc':'sgsa.enc';
   let enc;
@@ -1677,7 +1678,7 @@ function histPersonTables(isRS){
   return {dc_dfn:mk('dc_dfn'), dc_pp:mk('dc_pp'), ofm:mk('ofm')};
 }
 async function renderHistory(){
-  const body=document.getElementById('historyBody'); if(!body) return;
+  const body=document.getElementById(histTargetId)||document.getElementById('historyBody'); if(!body) return;
   const key=localStorage.getItem('mwd_sgsa_key');
   const tabs='<div class="chips sgmode" style="margin-bottom:8px">'
     +'<button class="'+(histTab==='sec'?'on':'')+'" onclick="histTab=\'sec\';renderHistory()">Secondary</button>'
