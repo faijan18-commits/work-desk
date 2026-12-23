@@ -72,7 +72,7 @@ jobs:
         run: |
           git config user.name "sgsa-bot"
           git config user.email "sgsa-bot@users.noreply.github.com"
-          git add sgsa.enc sgsa.hash mis.enc mis.hash qoc.enc qoc.hash coverage.enc coverage.hash alerts.enc alerts.hash alerts.json targets_snapshot.json 2>/dev/null || true
+          git add -A 2>/dev/null || true
           if git diff --cached --quiet; then
             echo "No change to publish."
           else
