@@ -71,7 +71,7 @@ def main():
     if local:
         xlsb = open(local, "rb").read(); fn = os.path.basename(local)
     else:
-        xlsb, fn, _ = _sgsa.fetch_xlsb_from_gmail()
+            xlsb, fn, _ = (lambda m: m[sorted(m, key=lambda L: _sgsa.moc_ym(m[L][1]), reverse=True)[0]])(_sgsa.fetch_all_mocs_from_gmail())
     moc = _sgsa.moc_from_name(fn) or "current"
     cur = compute_targets(xlsb)
 
