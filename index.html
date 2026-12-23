@@ -1313,7 +1313,7 @@ function qocUpload(){
     inp.onchange=async e=>{ const fs=[...e.target.files]; if(!fs.length) return;
       try{ const payload=await qocFromFiles(fs);
         if(!payload._got){ alert('No LeverEDGE QOC files recognised. Pick the TSOQOCPlusReport .xlsx files.'); return; }
-        try{ localStorage.setItem('mwd_qoc_manual', JSON.stringify(payload)); }catch(_){}
+        try{ localStorage.setItem('mwd_qoc_manual', JSON.stringify(payload)); }catch(_){} try{ DB.qocManual=payload; save(); }catch(_){}
         const content=document.getElementById('sgContent'); if(content) content.innerHTML=renderQocData(payload);
       }catch(err){ alert('Could not read those files: '+(err&&err.message||err)); }
     };
@@ -1389,7 +1389,7 @@ async function renderSgsa(){
   catch(e){ content.innerHTML='<div class="card"><p class="ttl">Could not unlock</p><p class="sub">That password does not match the data. Check it and try again.</p><div class="rowbtns"><button class="btn btn-primary btn-block" onclick="sgsaForget()">Enter password again</button></div></div>'; }
 }
 function sgPickMoc(mode,code){ if(mode==='mis') misMoc=code; else sgMoc=code; renderSgsa(); }
-async function loadQoc(content, key){
+async function loadQoc(content, key){ if(DB.qocManual){ try{ content.innerHTML=renderQocData(DB.qocManual); return; }catch(e){} }
   let enc=null;
   try{ const res=await fetch('qoc.enc?t='+Date.now(), {cache:'no-store'}); if(res.ok) enc=await res.json(); }catch(e){}
   if(enc){
