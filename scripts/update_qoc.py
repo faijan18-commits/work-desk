@@ -260,6 +260,7 @@ def main():
 
     ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
     payload = {"updated_at": datetime.datetime.now(ist).strftime("%d %b %Y, %I:%M %p IST"),
+               "ts": int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000),
                "mail_date": mdate, "source": source, "moc": moc_now(), **data}
     enc = encrypt(json.dumps(payload, ensure_ascii=False), os.environ["DATA_KEY"])
     open(ENC_PATH, "w").write(json.dumps(enc)); open(HASH_PATH, "w").write(data_hash)

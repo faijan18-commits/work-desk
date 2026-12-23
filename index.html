@@ -1283,17 +1283,27 @@ function qocEco(e){
     +'<tr><th class="l" rowspan="2">RS Partner</th><th colspan="3">ECO</th><th colspan="3">S2D</th></tr>'
     +'<tr>'+('<th>Tgt</th><th>Ach</th><th>%</th>'.repeat(2))+'</tr>'+r+tot+'</table></div></div>';
 }
-function renderQocData(d){
+function qocSetSrc(s){ try{ localStorage.setItem('mwd_qoc_src',s); }catch(_){} qocReload(); }
+function qocReload(){ var e=document.getElementById('homeQoc')||document.getElementById('sgContent'); var k=localStorage.getItem('mwd_sgsa_key'); if(e&&k){ loadQoc(e,k); } }
+function renderQocData(d, info){
+  info=info||{};
   const sales=(d.blocks||[]).find(b=>b.key==='sales');
   let tiles='';
   if(sales){ tiles='<div class="tiles" style="margin-bottom:12px">'+sales.rows.map(r=>
     '<div class="tile"><div class="n" style="color:'+qTile(r.t_p)+'">'+r.t_p+'%</div><div class="l">'+esc(r.rs.split(' ')[0])+' \u00b7 Sales</div></div>').join('')
     +'<div class="tile accent"><div class="n">'+sales.total.t_p+'%</div><div class="l">All RS \u00b7 Sales</div></div></div>'; }
+  const perTxt = d.moc ? ('MOC '+esc(d.moc)) : 'Manual files';
+  const whoTxt = info.who==='cloud' ? 'Emailed \u2192 cloud' : (info.who==='manual' ? 'Manual upload (this phone)' : esc(d.source||''));
   let h='<div class="card" style="background:linear-gradient(135deg,#5b2db0,#3a1d73);border:none;color:#fff">'
     +'<p class="ttl" style="color:#fff">QOC Dashboard \u2014 Part A</p>'
-    +'<p class="sub" style="color:rgba(255,255,255,.85)">MOC '+esc(d.moc||'')+' \u00b7 3 RS \u00b7 PP + D+F+NUTS</p>'
-    +'<div class="barlbl" style="color:rgba(255,255,255,.85);margin-top:10px"><span>Updated '+esc(d.updated_at||'')+(d.source?' \u00b7 '+esc(d.source):'')+'</span></div></div>';
-  h+='<div class="rowbtns" style="margin:-2px 0 12px"><button class="btn btn-line btn-sm" onclick="renderSgsa()">\u21bb Refresh</button><button class="btn btn-line btn-sm" onclick="qocUpload()">\u2b06 Upload QOC files</button><button class="btn btn-line btn-sm" onclick="sgsaForget()">Change password</button></div>';
+    +'<p class="sub" style="color:rgba(255,255,255,.85)">'+perTxt+' \u00b7 3 RS \u00b7 PP + D+F+NUTS</p>'
+    +'<div class="barlbl" style="color:rgba(255,255,255,.85);margin-top:10px"><span>Updated '+esc(d.updated_at||'')+(whoTxt?' \u00b7 '+whoTxt:'')+'</span></div></div>';
+  let srcSw='';
+  if(info.hasCloud && info.hasMan){ const cur=localStorage.getItem('mwd_qoc_src')||'auto';
+    const b=(v,l)=>'<button class="'+(cur===v?'on':'')+'" onclick="qocSetSrc(\''+v+'\')">'+l+'</button>';
+    srcSw='<div class="chips" style="margin:-2px 0 10px">'+b('auto','Latest')+b('cloud','Emailed')+b('manual','Manual')+'</div>'; }
+  h+=srcSw;
+  h+='<div class="rowbtns" style="margin:-2px 0 12px"><button class="btn btn-line btn-sm" onclick="qocReload()">\u21bb Refresh</button><button class="btn btn-line btn-sm" onclick="qocUpload()">\u2b06 Upload QOC files</button><button class="btn btn-line btn-sm" onclick="sgsaForget()">Change password</button></div>';
   h+=tiles;
   (d.blocks||[]).forEach(b=> h+=qocBlock(b));
   if(d.eco_s2d) h+=qocEco(d.eco_s2d);
@@ -1315,7 +1325,8 @@ function qocUpload(){
       try{ const payload=await qocFromFiles(fs);
         if(!payload._got){ alert('No LeverEDGE QOC files recognised. Pick the TSOQOCPlusReport .xlsx files.'); return; }
         try{ localStorage.setItem('mwd_qoc_manual', JSON.stringify(payload)); }catch(_){} try{ DB.qocManual=payload; save(); }catch(_){}
-        const content=document.getElementById('sgContent'); if(content) content.innerHTML=renderQocData(payload);
+        try{ localStorage.setItem('mwd_qoc_src','manual'); }catch(_){}
+        qocReload();
       }catch(err){ alert('Could not read those files: '+(err&&err.message||err)); }
     };
     inp.click();
@@ -1358,7 +1369,7 @@ async function qocFromFiles(fileList){
   const et={rs:'GRAND TOTAL'}; ['eco_t','eco_a','s2d_t','s2d_a'].forEach(k=>et[k]=erows.reduce((s,r)=>s+r[k],0));
   et.eco_p=pc(et.eco_a,et.eco_t);et.s2d_p=pc(et.s2d_a,et.s2d_t);
   const now=new Date().toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',hour12:true});
-  return {_got:got,moc:'',updated_at:now,source:'Manual upload (this phone)',blocks,eco_s2d:{rows:erows,total:et}};
+  return {_got:got,moc:'',ts:Date.now(),updated_at:now,source:'Manual upload (this phone)',blocks,eco_s2d:{rows:erows,total:et}};
 }
 /* ---- SGSA tab: 3-way toggle (Secondary | MIS | QOC) ---- */
 function sgsaSetMode(m){ sgsaMode=m; renderSgsa(); }
@@ -1390,16 +1401,25 @@ async function renderSgsa(){
   catch(e){ content.innerHTML='<div class="card"><p class="ttl">Could not unlock</p><p class="sub">That password does not match the data. Check it and try again.</p><div class="rowbtns"><button class="btn btn-primary btn-block" onclick="sgsaForget()">Enter password again</button></div></div>'; }
 }
 function sgPickMoc(mode,code){ if(mode==='mis') misMoc=code; else sgMoc=code; renderSgsa(); }
-async function loadQoc(content, key){ if(DB.qocManual){ try{ content.innerHTML=renderQocData(DB.qocManual); return; }catch(e){} }
-  let enc=null;
-  try{ const res=await fetch('qoc.enc?t='+Date.now(), {cache:'no-store'}); if(res.ok) enc=await res.json(); }catch(e){}
-  if(enc){
-    try{ const d=JSON.parse(await decryptEnc(enc, key)); content.innerHTML=renderQocData(d); return; }
-    catch(e){ content.innerHTML='<div class="card"><p class="ttl">Could not unlock</p><p class="sub">That password does not match the data.</p><div class="rowbtns"><button class="btn btn-primary btn-block" onclick="sgsaForget()">Enter password again</button></div></div>'; return; }
-  }
-  const man=localStorage.getItem('mwd_qoc_manual');
-  if(man){ try{ content.innerHTML=renderQocData(JSON.parse(man)); return; }catch(e){} }
-  content.innerHTML='<div class="card"><p class="ttl">No QOC data yet</p><p class="sub">Part A appears here automatically once your QOC files or daily report reach the cloud. If your PC was off, just upload the QOC files from this phone.</p><div class="rowbtns"><button class="btn btn-primary btn-block" onclick="qocUpload()">\u2b06 Upload QOC files</button></div><div class="rowbtns"><button class="btn btn-line btn-sm" onclick="renderSgsa()">\u21bb Try again</button><button class="btn btn-line btn-sm" onclick="sgsaForget()">Change password</button></div></div>';
+async function loadQoc(content, key){
+  // Gather the manual upload (synced DB first, then this-phone localStorage)
+  var man = (DB && DB.qocManual) ? DB.qocManual : null;
+  if(!man){ try{ man=JSON.parse(localStorage.getItem('mwd_qoc_manual')); }catch(e){ man=null; } }
+  // Gather the emailed/cloud QOC
+  var cloud=null, encExists=false, unlockFail=false;
+  try{ const res=await fetch('qoc.enc?t='+Date.now(), {cache:'no-store'}); if(res.ok){ encExists=true; const enc=await res.json(); try{ cloud=JSON.parse(await decryptEnc(enc, key)); }catch(e){ unlockFail=true; } } }catch(e){}
+  var info={hasCloud:!!cloud, hasMan:!!man};
+  // Choose source: explicit pick, else newest-wins (most recent update)
+  var src=localStorage.getItem('mwd_qoc_src')||'auto';
+  var use=null, who='';
+  if(src==='manual' && man){ use=man; who='manual'; }
+  else if(src==='cloud' && cloud){ use=cloud; who='cloud'; }
+  else { var ct=(cloud&&cloud.ts)||0, mt=(man&&man.ts)||0;
+    if(cloud && (!man || ct>=mt)){ use=cloud; who='cloud'; }
+    else if(man){ use=man; who='manual'; } }
+  if(use){ info.who=who; content.innerHTML=renderQocData(use, info); return; }
+  if(encExists && unlockFail){ content.innerHTML='<div class="card"><p class="ttl">Could not unlock</p><p class="sub">That password does not match the data.</p><div class="rowbtns"><button class="btn btn-primary btn-block" onclick="sgsaForget()">Enter password again</button></div></div>'; return; }
+  content.innerHTML='<div class="card"><p class="ttl">No QOC data yet</p><p class="sub">Part A appears here automatically once your QOC files or daily report reach the cloud. If your PC was off, just upload the QOC files from this phone.</p><div class="rowbtns"><button class="btn btn-primary btn-block" onclick="qocUpload()">\u2b06 Upload QOC files</button></div><div class="rowbtns"><button class="btn btn-line btn-sm" onclick="qocReload()">\u21bb Try again</button><button class="btn btn-line btn-sm" onclick="sgsaForget()">Change password</button></div></div>';
 }
 
 /* ===================== OUTLETS & COVERAGE ===================== */
