@@ -25,6 +25,9 @@ HASH_PATH  = os.environ.get("QOC_HASH_PATH",  os.path.join(ROOT, "qoc.hash"))
 # Per-RS carry-forward store (encrypted). Lets a partial update (e.g. an RS on
 # leave) keep each RS's last value instead of dropping it. Reset on a new MOC.
 STORE_PATH = os.environ.get("QOC_STORE_PATH", os.path.join(ROOT, "qoc_store.enc"))
+# Closed-month archive (encrypted): on MOC rollover the just-closed board is
+# saved here so the app can still show past months. Keeps the last 12.
+ARCHIVE_PATH = os.environ.get("QOC_ARCHIVE_PATH", os.path.join(ROOT, "qoc_archive.enc"))
 
 RS_NAMES = {"10C253": "Dhruva Enterprise", "101458": "Om Agencies", "10C711": "Confiance"}
 RS_ORDER = ["10C253", "101458", "10C711"]   # preferred display order for known RS
@@ -261,6 +264,33 @@ def load_store(password):
 def save_store(store, password):
     open(STORE_PATH, "w").write(json.dumps(encrypt(json.dumps(store, ensure_ascii=False), password)))
 
+def load_archive(password):
+    try:
+        return json.loads(decrypt(json.load(open(ARCHIVE_PATH)), password))
+    except Exception:
+        return {"months": {}}
+
+def save_archive(arch, password):
+    open(ARCHIVE_PATH, "w").write(json.dumps(encrypt(json.dumps(arch, ensure_ascii=False), password)))
+
+def _moc_key(lbl):
+    try: return datetime.datetime.strptime(lbl, "%b %Y")
+    except Exception: return datetime.datetime.min
+
+def archive_closed_month(closed_moc, password):
+    """Save the current (about-to-be-replaced) board under the closing month."""
+    if not closed_moc or not os.path.exists(ENC_PATH):
+        return
+    try:
+        closed = json.loads(decrypt(json.load(open(ENC_PATH)), password))
+    except Exception:
+        return
+    arch = load_archive(password); months = arch.setdefault("months", {})
+    months[closed_moc] = closed
+    for old in sorted(months, key=_moc_key)[:-12]:   # keep newest 12
+        months.pop(old, None)
+    save_archive(arch, password)
+
 def main():
     key = os.environ.get("DATA_KEY", "")
     ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
@@ -290,7 +320,8 @@ def main():
         # ---- per-RS carry-forward merge: update the RS that arrived, keep the rest ----
         store = load_store(key)
         cur = moc_now()
-        if store.get("moc") != cur:            # new MOC -> start fresh (no cross-month mixing)
+        if store.get("moc") != cur:            # new MOC -> archive the closed month, then start fresh
+            archive_closed_month(store.get("moc"), key)
             store = {"moc": cur, "files": {}, "meta": {}}
         today = datetime.datetime.now(ist).strftime("%d %b")
         updated = set()

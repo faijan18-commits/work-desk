@@ -353,6 +353,7 @@ let cur = 'home';
 let filter = { targets:'PRP', prospects:'All', team:'All', todos:'Open' };
 let sgsaMode='sec';
 let sgMoc=null, misMoc=null;
+let qocArchiveMonth=null;   // null = current board; else a closed month label
 let histTab='sec', histKey=null, histView='period', histWho='emp', histPerson=null, histQ='', histTargetId='historyBody';
 let covMode='pulse',covDim=null;
 let covFilters=[];
@@ -1286,6 +1287,13 @@ function qocEco(e){
 function qocSetSrc(s){ try{ localStorage.setItem('mwd_qoc_src',s); }catch(_){} qocReload(); }
 function qocReload(){ var e=document.getElementById('homeQoc')||document.getElementById('sgContent'); var k=localStorage.getItem('mwd_sgsa_key'); if(e&&k){ loadQoc(e,k); } }
 function qocMocNow(){ var t=new Date(), d=t.getDate(); var mm=d<23?t.getMonth():((t.getMonth()+1)%12); var yy=t.getFullYear()+((d>=23&&t.getMonth()===11)?1:0); return new Date(yy,mm,1).toLocaleDateString('en-US',{month:'short',year:'numeric'}); }
+function qocPickMonth(m){ qocArchiveMonth=m; qocReload(); }
+function qocMocKey(m){ var d=Date.parse('1 '+m); return isNaN(d)?0:d; }
+function qocMonthsBar(curMoc, archMonths, sel){
+  if(!archMonths.length) return '';   // nothing archived yet -> no bar
+  const b=(v,l,on)=>'<button class="'+(on?'on':'')+'" onclick="qocPickMonth('+(v===null?'null':'\''+esc(v)+'\'')+')">'+l+'</button>';
+  return '<div class="chips" style="margin:0 0 10px">'+b(null,'Current'+(curMoc?' \u00b7 '+esc(curMoc):''),sel===null)+archMonths.map(m=>b(m,esc(m),sel===m)).join('')+'</div>';
+}
 function renderQocData(d, info){
   info=info||{};
   const sales=(d.blocks||[]).find(b=>b.key==='sales');
@@ -1304,10 +1312,11 @@ function renderQocData(d, info){
   if(info.hasCloud && info.hasMan){ const cur=localStorage.getItem('mwd_qoc_src')||'auto';
     const b=(v,l)=>'<button class="'+(cur===v?'on':'')+'" onclick="qocSetSrc(\''+v+'\')">'+l+'</button>';
     srcSw='<div class="chips" style="margin:-2px 0 10px">'+b('auto','Latest')+b('cloud','Emailed')+b('manual','Manual')+'</div>'; }
-  h+=srcSw;
+  if(!info.archived) h+=srcSw;
   if(d.rs_status){ const carried=d.rs_status.filter(s=>!s.fresh);
     if(carried.length){ h+='<p class="quiet" style="margin:-2px 0 10px;padding:0 2px">\u231b Carried forward (not in this update): '+carried.map(s=>esc(s.rs.split(' ')[0])+(s.date?' \u00b7 '+esc(s.date):'')).join(', ')+'</p>'; } }
-  h+='<div class="rowbtns" style="margin:-2px 0 12px"><button class="btn btn-line btn-sm" onclick="qocReload()">\u21bb Refresh</button><button class="btn btn-line btn-sm" onclick="qocUpload()">\u2b06 Upload QOC files</button><button class="btn btn-line btn-sm" onclick="sgsaForget()">Change password</button></div>';
+  if(info.archived){ h+='<p class="quiet" style="margin:-2px 0 12px;padding:0 2px">\uD83D\uDCC1 Closed month \u2014 read-only. Tap \u201cCurrent\u201d above to return to this month\u2019s board.</p>'; }
+  else { h+='<div class="rowbtns" style="margin:-2px 0 12px"><button class="btn btn-line btn-sm" onclick="qocReload()">\u21bb Refresh</button><button class="btn btn-line btn-sm" onclick="qocUpload()">\u2b06 Upload QOC files</button><button class="btn btn-line btn-sm" onclick="sgsaForget()">Change password</button></div>'; }
   h+=tiles;
   (d.blocks||[]).forEach(b=> h+=qocBlock(b));
   if(d.eco_s2d) h+=qocEco(d.eco_s2d);
@@ -1362,6 +1371,8 @@ async function qocFromFiles(fileList){
   }
   // ---- per-RS carry-forward: merge this upload into the stored set (same MOC) ----
   const curMoc=qocMocNow();
+  // On MOC rollover, archive the closed month's manual board so it stays viewable
+  try{ if(DB.qocStore&&DB.qocStore.moc&&DB.qocStore.moc!==curMoc&&DB.qocManual){ DB.qocArchive=DB.qocArchive||{}; DB.qocArchive[DB.qocStore.moc]=DB.qocManual; } }catch(_){}
   let gs=(DB.qocStore&&DB.qocStore.moc===curMoc)?DB.qocStore:{moc:curMoc,files:{},meta:{}};
   if(got>0){ const today=new Date().toLocaleDateString('en-IN',{day:'numeric',month:'short'});
     Object.keys(picked).forEach(k=>{ gs.files[k]=picked[k]; });
@@ -1426,6 +1437,11 @@ async function loadQoc(content, key){
   var cloud=null, encExists=false, unlockFail=false;
   try{ const res=await fetch('qoc.enc?t='+Date.now(), {cache:'no-store'}); if(res.ok){ encExists=true; const enc=await res.json(); try{ cloud=JSON.parse(await decryptEnc(enc, key)); }catch(e){ unlockFail=true; } } }catch(e){}
   var info={hasCloud:!!cloud, hasMan:!!man};
+  // Gather closed-month archive (cloud) + any manual closed months
+  var archive={};
+  try{ const r=await fetch('qoc_archive.enc?t='+Date.now(), {cache:'no-store'}); if(r.ok){ const e=await r.json(); const a=JSON.parse(await decryptEnc(e, key)); archive=(a&&a.months)||{}; } }catch(e){}
+  try{ if(DB.qocArchive){ Object.keys(DB.qocArchive).forEach(m=>{ if(!archive[m]) archive[m]=DB.qocArchive[m]; }); } }catch(e){}
+  const archMonths=Object.keys(archive).sort((a,b)=>qocMocKey(b)-qocMocKey(a));
   // Choose source: explicit pick, else newest-wins (most recent update)
   var src=localStorage.getItem('mwd_qoc_src')||'auto';
   var use=null, who='';
@@ -1434,7 +1450,14 @@ async function loadQoc(content, key){
   else { var ct=(cloud&&cloud.ts)||0, mt=(man&&man.ts)||0;
     if(cloud && (!man || ct>=mt)){ use=cloud; who='cloud'; }
     else if(man){ use=man; who='manual'; } }
-  if(use){ info.who=who; content.innerHTML=renderQocData(use, info); return; }
+  const curMoc=(use&&use.moc)||'';
+  // Viewing a closed month
+  if(qocArchiveMonth && archive[qocArchiveMonth]){
+    content.innerHTML=qocMonthsBar(curMoc, archMonths, qocArchiveMonth)+renderQocData(archive[qocArchiveMonth], {archived:true});
+    return;
+  }
+  if(qocArchiveMonth && !archive[qocArchiveMonth]) qocArchiveMonth=null;  // stale selection
+  if(use){ info.who=who; content.innerHTML=qocMonthsBar(curMoc, archMonths, null)+renderQocData(use, info); return; }
   if(encExists && unlockFail){ content.innerHTML='<div class="card"><p class="ttl">Could not unlock</p><p class="sub">That password does not match the data.</p><div class="rowbtns"><button class="btn btn-primary btn-block" onclick="sgsaForget()">Enter password again</button></div></div>'; return; }
   content.innerHTML='<div class="card"><p class="ttl">No QOC data yet</p><p class="sub">Part A appears here automatically once your QOC files or daily report reach the cloud. If your PC was off, just upload the QOC files from this phone.</p><div class="rowbtns"><button class="btn btn-primary btn-block" onclick="qocUpload()">\u2b06 Upload QOC files</button></div><div class="rowbtns"><button class="btn btn-line btn-sm" onclick="qocReload()">\u21bb Try again</button><button class="btn btn-line btn-sm" onclick="sgsaForget()">Change password</button></div></div>';
 }
