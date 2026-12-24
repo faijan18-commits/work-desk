@@ -1285,6 +1285,7 @@ function qocEco(e){
 }
 function qocSetSrc(s){ try{ localStorage.setItem('mwd_qoc_src',s); }catch(_){} qocReload(); }
 function qocReload(){ var e=document.getElementById('homeQoc')||document.getElementById('sgContent'); var k=localStorage.getItem('mwd_sgsa_key'); if(e&&k){ loadQoc(e,k); } }
+function qocMocNow(){ var t=new Date(), d=t.getDate(); var mm=d<23?t.getMonth():((t.getMonth()+1)%12); var yy=t.getFullYear()+((d>=23&&t.getMonth()===11)?1:0); return new Date(yy,mm,1).toLocaleDateString('en-US',{month:'short',year:'numeric'}); }
 function renderQocData(d, info){
   info=info||{};
   const sales=(d.blocks||[]).find(b=>b.key==='sales');
@@ -1304,6 +1305,8 @@ function renderQocData(d, info){
     const b=(v,l)=>'<button class="'+(cur===v?'on':'')+'" onclick="qocSetSrc(\''+v+'\')">'+l+'</button>';
     srcSw='<div class="chips" style="margin:-2px 0 10px">'+b('auto','Latest')+b('cloud','Emailed')+b('manual','Manual')+'</div>'; }
   h+=srcSw;
+  if(d.rs_status){ const carried=d.rs_status.filter(s=>!s.fresh);
+    if(carried.length){ h+='<p class="quiet" style="margin:-2px 0 10px;padding:0 2px">\u231b Carried forward (not in this update): '+carried.map(s=>esc(s.rs.split(' ')[0])+(s.date?' \u00b7 '+esc(s.date):'')).join(', ')+'</p>'; } }
   h+='<div class="rowbtns" style="margin:-2px 0 12px"><button class="btn btn-line btn-sm" onclick="qocReload()">\u21bb Refresh</button><button class="btn btn-line btn-sm" onclick="qocUpload()">\u2b06 Upload QOC files</button><button class="btn btn-line btn-sm" onclick="sgsaForget()">Change password</button></div>';
   h+=tiles;
   (d.blocks||[]).forEach(b=> h+=qocBlock(b));
@@ -1339,7 +1342,7 @@ async function qocFromFiles(fileList){
   const PREF=['10C253','101458','10C711'];  // preferred order for known RS
   const RNAME=c=>RSN[c]||c;                 // unknown RS shows by its code
   const PARAMS=[['Sales','sales','Sales','money'],['Sales - MD','sales_md','Sales - MD','money'],['Total Assortment(TA)','ta','Total Assortment (TA)','count'],['MD-Total Assortment','md_ta','MD-Total Assortment','count'],['Launch Packs (IQ)','launch_iq','Launch Packs (IQ)','count']];
-  const store={}; let got=0;
+  const picked={}; const pickedCodes=new Set(); let got=0;
   for(const f of fileList){
     const m=f.name.match(/LeverEDGE_([0-9A-Za-z]+)_/); const code=m&&m[1];
     if(!code) continue;
@@ -1355,11 +1358,20 @@ async function qocFromFiles(fileList){
     const th=(ta[0]||[]).map(x=>String(x).trim().toUpperCase()); const ip=th.indexOf('PLG');
     if(ip>=0){ const set=new Set(); for(let r=1;r<Math.min(ta.length,80);r++){ const v=ta[r]&&ta[r][ip]; if(v) set.add(String(v).trim().toUpperCase()); }
       if(set.has('PP')&&!(set.has('DETS')||set.has('FNB')||set.has('HFD'))) plg='PP'; }
-    store[code+'_'+plg]=vals; got++;
+    picked[code+'_'+plg]=vals; pickedCodes.add(code); got++;
   }
-  // RS order built from whatever files were picked: known RS first, then any new codes
+  // ---- per-RS carry-forward: merge this upload into the stored set (same MOC) ----
+  const curMoc=qocMocNow();
+  let gs=(DB.qocStore&&DB.qocStore.moc===curMoc)?DB.qocStore:{moc:curMoc,files:{},meta:{}};
+  if(got>0){ const today=new Date().toLocaleDateString('en-IN',{day:'numeric',month:'short'});
+    Object.keys(picked).forEach(k=>{ gs.files[k]=picked[k]; });
+    pickedCodes.forEach(c=>{ gs.meta[c]={date:today}; });
+    DB.qocStore=gs; }
+  const store=gs.files;   // assemble from the merged store, not just this upload
+  // RS order: known RS first, then any new codes
   const seen=[...new Set(Object.keys(store).map(k=>k.split('_')[0]))];
   const ORDER=PREF.filter(c=>seen.includes(c)).concat(seen.filter(c=>!PREF.includes(c)).sort());
+  const rs_status=ORDER.map(code=>({rs:RNAME(code),code,date:(gs.meta[code]||{}).date||'',fresh:pickedCodes.has(code)}));
   const pc=(a,t)=> t?Math.round(a/t*1000)/10:0;
   const get=(code,plg,p)=>{ const v=(store[code+'_'+plg]||{})[p]; return v?[v[0],v[1]]:[0,0]; };
   const blocks=PARAMS.map(([param,key,name,kind])=>{
@@ -1374,7 +1386,7 @@ async function qocFromFiles(fileList){
   const et={rs:'GRAND TOTAL'}; ['eco_t','eco_a','s2d_t','s2d_a'].forEach(k=>et[k]=erows.reduce((s,r)=>s+r[k],0));
   et.eco_p=pc(et.eco_a,et.eco_t);et.s2d_p=pc(et.s2d_a,et.s2d_t);
   const now=new Date().toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',hour12:true});
-  return {_got:got,moc:'',ts:Date.now(),updated_at:now,source:'Manual upload (this phone)',blocks,eco_s2d:{rows:erows,total:et}};
+  return {_got:got,moc:curMoc,ts:Date.now(),updated_at:now,source:'Manual upload (this phone)',blocks,eco_s2d:{rows:erows,total:et},rs_status};
 }
 /* ---- SGSA tab: 3-way toggle (Secondary | MIS | QOC) ---- */
 function sgsaSetMode(m){ sgsaMode=m; renderSgsa(); }

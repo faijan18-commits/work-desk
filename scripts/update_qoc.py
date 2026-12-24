@@ -20,8 +20,11 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ENC_PATH  = os.path.join(ROOT, "qoc.enc")
-HASH_PATH = os.path.join(ROOT, "qoc.hash")
+ENC_PATH   = os.environ.get("QOC_ENC_PATH",   os.path.join(ROOT, "qoc.enc"))
+HASH_PATH  = os.environ.get("QOC_HASH_PATH",  os.path.join(ROOT, "qoc.hash"))
+# Per-RS carry-forward store (encrypted). Lets a partial update (e.g. an RS on
+# leave) keep each RS's last value instead of dropping it. Reset on a new MOC.
+STORE_PATH = os.environ.get("QOC_STORE_PATH", os.path.join(ROOT, "qoc_store.enc"))
 
 RS_NAMES = {"10C253": "Dhruva Enterprise", "101458": "Om Agencies", "10C711": "Confiance"}
 RS_ORDER = ["10C253", "101458", "10C711"]   # preferred display order for known RS
@@ -243,40 +246,93 @@ def encrypt(plaintext, password, iters=150000):
     b64=lambda b: base64.b64encode(b).decode()
     return {"v":1,"kdf":"PBKDF2-SHA256","iter":iters,"salt":b64(salt),"iv":b64(iv),"ct":b64(ct)}
 
+def decrypt(enc, password):
+    d=lambda s: base64.b64decode(s)
+    key=PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=d(enc["salt"]), iterations=int(enc["iter"])).derive(password.encode())
+    return AESGCM(key).decrypt(d(enc["iv"]), d(enc["ct"]), None).decode()
+
+def load_store(password):
+    """Prior per-RS store: {moc, files:{'code|plg':{param:[t,a]}}, meta:{code:{date}}}."""
+    try:
+        enc = json.load(open(STORE_PATH)); return json.loads(decrypt(enc, password))
+    except Exception:
+        return {"moc": "", "files": {}, "meta": {}}
+
+def save_store(store, password):
+    open(STORE_PATH, "w").write(json.dumps(encrypt(json.dumps(store, ensure_ascii=False), password)))
+
 def main():
-    source = ""; data = None; mdate = ""
+    key = os.environ.get("DATA_KEY", "")
+    ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+    source = ""; data = None; mdate = ""; rs_status = None; store = None
+    new_files = None; report_body = None
+
     if os.environ.get("QOC_LOCAL_DIR"):
-        files = gather_files_from_dir(os.environ["QOC_LOCAL_DIR"])
-        if files: data = compute_from_files(files); source = "QOC files (local)"
+        new_files = gather_files_from_dir(os.environ["QOC_LOCAL_DIR"]); source = "QOC files (local)"
     elif os.environ.get("QOC_REPORT_FILE"):
-        data = compute_from_report(open(os.environ["QOC_REPORT_FILE"], encoding="utf-8").read()); source = "daily report (local)"
+        report_body = open(os.environ["QOC_REPORT_FILE"], encoding="utf-8").read(); source = "daily report (local)"
     else:
         M = imaplib.IMAP4_SSL("imap.gmail.com"); M.login(os.environ["GMAIL_USER"], os.environ["GMAIL_APP_PASSWORD"])
         try: M.select('"[Gmail]/All Mail"')
         except Exception: M.select("INBOX")
-        files = gather_files_from_gmail(M)
-        if len([1 for (c, p) in files]) >= 2:   # got at least a couple of QOC files
-            data = compute_from_files(files); source = "QOC files"
-        else:
-            body, mdate = fetch_report_from_gmail(M)
-            if body: data = compute_from_report(body); source = "daily report mail"
+        new_files = gather_files_from_gmail(M)
+        # Daily-report fallback only when there are no files AND no stored data for this MOC
+        probe = load_store(key)
+        has_stored = (probe.get("moc") == moc_now() and probe.get("files"))
+        if not new_files and not has_stored:
+            report_body, mdate = fetch_report_from_gmail(M)
+            if report_body: source = "daily report mail"
         M.logout()
+
+    if report_body is not None and not new_files:
+        data = compute_from_report(report_body)
+    elif new_files is not None:
+        # ---- per-RS carry-forward merge: update the RS that arrived, keep the rest ----
+        store = load_store(key)
+        cur = moc_now()
+        if store.get("moc") != cur:            # new MOC -> start fresh (no cross-month mixing)
+            store = {"moc": cur, "files": {}, "meta": {}}
+        today = datetime.datetime.now(ist).strftime("%d %b")
+        updated = set()
+        for (code, plg), summ in new_files.items():
+            store["files"][f"{code}|{plg}"] = summ
+            store["meta"].setdefault(code, {})["date"] = today
+            updated.add(code)
+        if store["files"]:
+            merged = {}
+            for k, v in store["files"].items():
+                c, plg = k.split("|"); merged[(c, plg)] = v
+            data = compute_from_files(merged)
+            order = rs_order_from_files(merged)
+            rs_status = [{"rs": rs_name(c), "code": c,
+                          "date": store["meta"].get(c, {}).get("date", ""),
+                          "fresh": c in updated} for c in order]
+            if not source: source = "QOC files"
+
     if not data:
         print("No QOC input found (no files, no report mail)."); return
 
+    # Hash the numbers only (ignore volatile rs_status), so unchanged data doesn't churn
     data_hash = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
     old_hash = open(HASH_PATH).read().strip() if os.path.exists(HASH_PATH) else ""
     if data_hash == old_hash:
         print("No change in QOC data — skipping."); return
 
-    ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+    out = dict(data)
+    if rs_status is not None: out["rs_status"] = rs_status
     payload = {"updated_at": datetime.datetime.now(ist).strftime("%d %b %Y, %I:%M %p IST"),
                "ts": int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000),
-               "mail_date": mdate, "source": source, "moc": moc_now(), **data}
-    enc = encrypt(json.dumps(payload, ensure_ascii=False), os.environ["DATA_KEY"])
+               "mail_date": mdate, "source": source, "moc": moc_now(), **out}
+    enc = encrypt(json.dumps(payload, ensure_ascii=False), key)
     open(ENC_PATH, "w").write(json.dumps(enc)); open(HASH_PATH, "w").write(data_hash)
+    if store is not None: save_store(store, key)
     gt = data["blocks"][0]["total"]
-    print(f"Updated QOC ({source}) — Sales RS-Total {gt['t_p']}% (tgt {gt['t_t']}, ach {gt['t_a']})")
+    extra = ""
+    if rs_status is not None:
+        fresh = [s["rs"].split()[0] for s in rs_status if s["fresh"]]
+        carried = [s["rs"].split()[0] for s in rs_status if not s["fresh"]]
+        extra = f" | fresh: {', '.join(fresh) or '-'}; carried: {', '.join(carried) or '-'}"
+    print(f"Updated QOC ({source}) — Sales RS-Total {gt['t_p']}% (tgt {gt['t_t']}, ach {gt['t_a']}){extra}")
 
 if __name__ == "__main__":
     main()
