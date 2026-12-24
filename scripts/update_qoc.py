@@ -24,7 +24,18 @@ ENC_PATH  = os.path.join(ROOT, "qoc.enc")
 HASH_PATH = os.path.join(ROOT, "qoc.hash")
 
 RS_NAMES = {"10C253": "Dhruva Enterprise", "101458": "Om Agencies", "10C711": "Confiance"}
-RS_ORDER = ["10C253", "101458", "10C711"]
+RS_ORDER = ["10C253", "101458", "10C711"]   # preferred display order for known RS
+
+def rs_name(code):
+    # Known RS -> friendly name; any new RS shows by its code until you add it above.
+    return RS_NAMES.get(code, code)
+
+def rs_order_from_files(files):
+    # RS list built from whatever QOC files arrived: known RS first, then any new codes.
+    codes = {c for (c, _plg) in files}
+    known = [c for c in RS_ORDER if c in codes]
+    extra = sorted(c for c in codes if c not in RS_ORDER)
+    return known + extra
 # Summary parameter -> (block key, display name, kind)
 BLOCKS = [
     ("Sales",                 "sales",     "Sales",                    "money"),
@@ -65,13 +76,14 @@ def compute_from_files(files):
         d = files.get((code, plg))
         if not d or param not in d: return (0.0, 0.0)
         t, a = d[param]; return (float(t or 0), float(a or 0))
+    order = rs_order_from_files(files)
     blocks = []
     for param, key, name, kind in BLOCKS:
         rows = []
-        for code in RS_ORDER:
+        for code in order:
             ppt, ppa = val(code, "PP", param); dft, dfa = val(code, "DFN", param)
             tt, ta_ = ppt + dft, ppa + dfa
-            rows.append(dict(rs=RS_NAMES[code],
+            rows.append(dict(rs=rs_name(code),
                 pp_t=round(ppt), pp_a=round(ppa), pp_p=pct(ppa, ppt),
                 df_t=round(dft), df_a=round(dfa), df_p=pct(dfa, dft),
                 t_t=round(tt),  t_a=round(ta_), t_p=pct(ta_, tt)))
@@ -82,11 +94,11 @@ def compute_from_files(files):
         blocks.append(dict(key=key, name=name, kind=kind, rows=rows, total=tot))
     # ECO & S2D (RS-level; identical across a RS's two files)
     erows = []
-    for code in RS_ORDER:
+    for code in order:
         d = files.get((code, "PP")) or files.get((code, "DFN")) or {}
         et, ea = d.get(ECO_PARAM, (0, 0)); st, sa = d.get(S2D_PARAM, (0, 0))
         et, ea, st, sa = float(et or 0), float(ea or 0), float(st or 0), float(sa or 0)
-        erows.append(dict(rs=RS_NAMES[code], eco_t=round(et), eco_a=round(ea), eco_p=pct(ea, et),
+        erows.append(dict(rs=rs_name(code), eco_t=round(et), eco_a=round(ea), eco_p=pct(ea, et),
                           s2d_t=round(st), s2d_a=round(sa), s2d_p=pct(sa, st)))
     etot = dict(rs="GRAND TOTAL")
     for k in ("eco_t","eco_a","s2d_t","s2d_a"): etot[k]=sum(r[k] for r in erows)
@@ -99,7 +111,6 @@ def gather_files_from_dir(d):
         m = re.search(r"LeverEDGE_([0-9A-Za-z]+)_", os.path.basename(f))
         if not m: continue
         code = m.group(1)
-        if code not in RS_NAMES: continue
         summ, plg = summary_totals(open(f, "rb").read())
         files[(code, plg)] = summ
     return files
@@ -117,7 +128,7 @@ def gather_files_from_gmail(M, days=20):
             fn = part.get_filename() or ""
             if fn.lower().endswith(".xlsx") and "tsoqoc" in fn.lower():
                 m = re.search(r"LeverEDGE_([0-9A-Za-z]+)_", fn)
-                if not m or m.group(1) not in RS_NAMES: continue
+                if not m: continue
                 code = m.group(1)
                 payload = part.get_payload(decode=True)
                 if not payload: continue

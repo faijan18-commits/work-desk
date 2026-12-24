@@ -1293,10 +1293,11 @@ function renderQocData(d, info){
     '<div class="tile"><div class="n" style="color:'+qTile(r.t_p)+'">'+r.t_p+'%</div><div class="l">'+esc(r.rs.split(' ')[0])+' \u00b7 Sales</div></div>').join('')
     +'<div class="tile accent"><div class="n">'+sales.total.t_p+'%</div><div class="l">All RS \u00b7 Sales</div></div></div>'; }
   const perTxt = d.moc ? ('MOC '+esc(d.moc)) : 'Manual files';
+  const nrs = (sales&&sales.rows)?sales.rows.length : ((d.blocks&&d.blocks[0]&&d.blocks[0].rows)?d.blocks[0].rows.length:0);
   const whoTxt = info.who==='cloud' ? 'Emailed \u2192 cloud' : (info.who==='manual' ? 'Manual upload (this phone)' : esc(d.source||''));
   let h='<div class="card" style="background:linear-gradient(135deg,#5b2db0,#3a1d73);border:none;color:#fff">'
     +'<p class="ttl" style="color:#fff">QOC Dashboard \u2014 Part A</p>'
-    +'<p class="sub" style="color:rgba(255,255,255,.85)">'+perTxt+' \u00b7 3 RS \u00b7 PP + D+F+NUTS</p>'
+    +'<p class="sub" style="color:rgba(255,255,255,.85)">'+perTxt+' \u00b7 '+nrs+' RS \u00b7 PP + D+F+NUTS</p>'
     +'<div class="barlbl" style="color:rgba(255,255,255,.85);margin-top:10px"><span>Updated '+esc(d.updated_at||'')+(whoTxt?' \u00b7 '+whoTxt:'')+'</span></div></div>';
   let srcSw='';
   if(info.hasCloud && info.hasMan){ const cur=localStorage.getItem('mwd_qoc_src')||'auto';
@@ -1335,12 +1336,13 @@ function qocUpload(){
 function qocFixRef(ws){ let mr=0,mc=0,any=false; for(const k in ws){ if(k[0]==='!') continue; any=true; const d=XLSX.utils.decode_cell(k); if(d.r>mr)mr=d.r; if(d.c>mc)mc=d.c; } if(any) ws['!ref']=XLSX.utils.encode_range({s:{r:0,c:0},e:{r:mr,c:mc}}); }
 async function qocFromFiles(fileList){
   const RSN={'10C253':'Dhruva Enterprise','101458':'Om Agencies','10C711':'Confiance'};
-  const ORDER=['10C253','101458','10C711'];
+  const PREF=['10C253','101458','10C711'];  // preferred order for known RS
+  const RNAME=c=>RSN[c]||c;                 // unknown RS shows by its code
   const PARAMS=[['Sales','sales','Sales','money'],['Sales - MD','sales_md','Sales - MD','money'],['Total Assortment(TA)','ta','Total Assortment (TA)','count'],['MD-Total Assortment','md_ta','MD-Total Assortment','count'],['Launch Packs (IQ)','launch_iq','Launch Packs (IQ)','count']];
   const store={}; let got=0;
   for(const f of fileList){
     const m=f.name.match(/LeverEDGE_([0-9A-Za-z]+)_/); const code=m&&m[1];
-    if(!code||!RSN[code]) continue;
+    if(!code) continue;
     const buf=await f.arrayBuffer(); const wb=XLSX.read(buf,{type:'array'});
     const SH=n=>{ const ws=wb.Sheets[n]; if(ws) qocFixRef(ws); return ws||{}; };
     const sum=XLSX.utils.sheet_to_json(SH('TSO QOC Summary'),{header:1});
@@ -1355,17 +1357,20 @@ async function qocFromFiles(fileList){
       if(set.has('PP')&&!(set.has('DETS')||set.has('FNB')||set.has('HFD'))) plg='PP'; }
     store[code+'_'+plg]=vals; got++;
   }
+  // RS order built from whatever files were picked: known RS first, then any new codes
+  const seen=[...new Set(Object.keys(store).map(k=>k.split('_')[0]))];
+  const ORDER=PREF.filter(c=>seen.includes(c)).concat(seen.filter(c=>!PREF.includes(c)).sort());
   const pc=(a,t)=> t?Math.round(a/t*1000)/10:0;
   const get=(code,plg,p)=>{ const v=(store[code+'_'+plg]||{})[p]; return v?[v[0],v[1]]:[0,0]; };
   const blocks=PARAMS.map(([param,key,name,kind])=>{
     const rows=ORDER.map(code=>{ const pp=get(code,'PP',param),df=get(code,'DFN',param); const tt=pp[0]+df[0],ta=pp[1]+df[1];
-      return {rs:RSN[code],pp_t:Math.round(pp[0]),pp_a:Math.round(pp[1]),pp_p:pc(pp[1],pp[0]),df_t:Math.round(df[0]),df_a:Math.round(df[1]),df_p:pc(df[1],df[0]),t_t:Math.round(tt),t_a:Math.round(ta),t_p:pc(ta,tt)}; });
+      return {rs:RNAME(code),pp_t:Math.round(pp[0]),pp_a:Math.round(pp[1]),pp_p:pc(pp[1],pp[0]),df_t:Math.round(df[0]),df_a:Math.round(df[1]),df_p:pc(df[1],df[0]),t_t:Math.round(tt),t_a:Math.round(ta),t_p:pc(ta,tt)}; });
     const tot={rs:'GRAND TOTAL'}; ['pp_t','pp_a','df_t','df_a','t_t','t_a'].forEach(k=>tot[k]=rows.reduce((s,r)=>s+r[k],0));
     tot.pp_p=pc(tot.pp_a,tot.pp_t);tot.df_p=pc(tot.df_a,tot.df_t);tot.t_p=pc(tot.t_a,tot.t_t);
     return {key,name,kind,rows,total:tot};
   });
   const erows=ORDER.map(code=>{ const d=store[code+'_PP']||store[code+'_DFN']||{}; const e=d['ECO']||[0,0],s=d['Schedule to Delivery(S2D)']||[0,0];
-    return {rs:RSN[code],eco_t:Math.round(e[0]),eco_a:Math.round(e[1]),eco_p:pc(e[1],e[0]),s2d_t:Math.round(s[0]),s2d_a:Math.round(s[1]),s2d_p:pc(s[1],s[0])}; });
+    return {rs:RNAME(code),eco_t:Math.round(e[0]),eco_a:Math.round(e[1]),eco_p:pc(e[1],e[0]),s2d_t:Math.round(s[0]),s2d_a:Math.round(s[1]),s2d_p:pc(s[1],s[0])}; });
   const et={rs:'GRAND TOTAL'}; ['eco_t','eco_a','s2d_t','s2d_a'].forEach(k=>et[k]=erows.reduce((s,r)=>s+r[k],0));
   et.eco_p=pc(et.eco_a,et.eco_t);et.s2d_p=pc(et.s2d_a,et.s2d_t);
   const now=new Date().toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',hour12:true});
