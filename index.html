@@ -259,6 +259,10 @@
       <p class="ttl">📈 History & performance</p>
       <p class="sub">Each employee & RS, MOC by MOC, with quarterly and yearly roll-ups.</p>
     </div>
+    <div class="card tap" onclick="go('kpis')">
+      <p class="ttl">📑 KPIs & keynote</p>
+      <p class="sub">2027 KPI scorecards and reference pictures. Tap to view full-screen & zoom.</p>
+    </div>
     <div class="card tap" onclick="go('alerts')">
       <p class="ttl">🔔 Alerts</p>
       <p class="sub">Secondary-target changes after finalize, and other notifications.</p>
@@ -319,7 +323,25 @@
     <h2 class="sec">Alerts</h2>
     <div id="alertsBody"></div>
   </section>
+
+  <!-- KPIs -->
+  <section class="view" id="v-kpis">
+    <h2 class="sec">KPIs & keynote</h2>
+    <div id="kpisBody"></div>
+  </section>
 </main>
+
+<!-- Full-screen KPI image viewer -->
+<div id="kpiOv" style="position:fixed;inset:0;z-index:70;background:#0f1423;display:none;flex-direction:column">
+  <div style="display:flex;align-items:center;gap:8px;padding:10px 12px;color:#fff;background:#1a2133">
+    <span id="kpiOvTitle" style="flex:1;font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+    <button onclick="kpiFit()" style="background:#2b3550;color:#fff;border:none;border-radius:8px;padding:7px 12px;font-size:13px;font-weight:600">Fit / 100%</button>
+    <button onclick="kpiClose()" style="background:#2b3550;color:#fff;border:none;border-radius:8px;padding:7px 12px;font-size:13px;font-weight:600">✕ Close</button>
+  </div>
+  <div id="kpiOvScroll" style="flex:1;overflow:auto;-webkit-overflow-scrolling:touch;text-align:center">
+    <img id="kpiOvImg" style="max-width:100%;height:auto;display:inline-block" alt="KPI">
+  </div>
+</div>
 
 <button class="fab" id="fab" onclick="openAdd()">+</button>
 
@@ -346,7 +368,7 @@
    ============================================================ */
 
 const KEY = 'mwd_data_v1';
-const DEFAULTS = { targets:[], prospects:[], team:[], todos:[], scores:{}, meta:{owner:'', updatedAt:null} };
+const DEFAULTS = { targets:[], prospects:[], team:[], todos:[], scores:{}, kpiImages:[], meta:{owner:'', updatedAt:null} };
 const SEED_PROSPECTS = [];
 let DB = load();
 let cur = 'home';
@@ -388,7 +410,7 @@ function go(v){
   cur=v; bulkNote='';
   document.querySelectorAll('.view').forEach(s=>s.classList.toggle('active', s.id==='v-'+v));
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on', b.dataset.view===v));
-  document.getElementById('fab').style.display = (v==='home'||v==='more'||v==='sgsa'||v==='outlets'||v==='alerts'||v==='history') ? 'none':'flex';
+  document.getElementById('fab').style.display = (v==='home'||v==='more'||v==='sgsa'||v==='outlets'||v==='alerts'||v==='history'||v==='kpis') ? 'none':'flex';
   window.scrollTo(0,0);
   render();
 }
@@ -909,6 +931,7 @@ function render(){
   else if(cur==='todo') renderTodo();
   else if(cur==='outlets') renderOutlets();
   else if(cur==='alerts') renderAlerts();
+  else if(cur==='kpis') renderKpis();
   else if(cur==='history'){ histTargetId='historyBody'; renderHistory(); }
 }
 
@@ -1295,6 +1318,47 @@ function qocMonthsBar(curMoc, archMonths, sel){
   const b=(v,l,on)=>'<button class="'+(on?'on':'')+'" onclick="qocPickMonth('+(v===null?'null':'\''+esc(v)+'\'')+')">'+l+'</button>';
   return '<div class="chips" style="margin:0 0 10px">'+b(null,'Current'+(curMoc?' \u00b7 '+esc(curMoc):''),sel===null)+archMonths.map(m=>b(m,esc(m),sel===m)).join('')+'</div>';
 }
+
+/* ===================== KPIs & KEYNOTE ===================== */
+function renderKpis(){
+  const body=document.getElementById('kpisBody'); if(!body) return;
+  const imgs=(DB.kpiImages||[]);
+  let h='<div class="card"><p class="sub" style="margin-top:0">Your KPI keynote pictures \u2014 stored privately (synced to your devices, encrypted, never on the public web). Tap any picture to view full-screen and zoom.</p>'
+    +'<div class="rowbtns"><button class="btn btn-primary" onclick="document.getElementById(\'kpiFile\').click()">\u2b06 Upload KPI picture</button></div>'
+    +'<input type="file" id="kpiFile" accept="image/*" multiple style="display:none" onchange="kpiUpload(event)"></div>';
+  if(!imgs.length){ h+='<div class="card"><p class="ttl">No KPI pictures yet</p><p class="sub">Tap \u201cUpload KPI picture\u201d and pick the keynote images (e.g. the 2027 FF and RS CDT slides).</p></div>'; }
+  else { h+='<div style="display:grid;grid-template-columns:1fr;gap:12px">'+imgs.map((im,i)=>
+      '<div class="card tap" style="padding:8px" onclick="kpiView('+i+')">'
+      +'<img src="'+im.data+'" alt="'+esc(im.name||'KPI')+'" style="width:100%;border-radius:8px;display:block">'
+      +'<div style="display:flex;align-items:center;gap:6px;margin-top:6px"><span class="sub" style="flex:1;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(im.name||'KPI')+'</span>'
+      +'<button class="btn btn-line btn-sm" onclick="event.stopPropagation();kpiDelete('+i+')">Delete</button></div></div>'
+    ).join('')+'</div>'; }
+  body.innerHTML=h;
+}
+function kpiUpload(ev){
+  const files=[...ev.target.files]; if(!files.length) return;
+  let done=0; const fin=()=>{ if(++done===files.length){ save(); renderKpis(); } };
+  files.forEach(f=>{
+    const r=new FileReader();
+    r.onload=()=>{ const img=new Image();
+      img.onload=()=>{ const maxW=2400, sc=img.width>maxW?maxW/img.width:1;
+        const cv=document.createElement('canvas'); cv.width=Math.round(img.width*sc); cv.height=Math.round(img.height*sc);
+        cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
+        let data; try{ data=cv.toDataURL('image/jpeg',0.9); }catch(e){ data=r.result; }
+        DB.kpiImages=DB.kpiImages||[]; DB.kpiImages.push({id:'k'+Date.now()+Math.floor(Math.random()*1000),name:(f.name||'KPI').replace(/\.[^.]+$/,''),ts:Date.now(),data:data}); fin(); };
+      img.onerror=fin; img.src=r.result; };
+    r.onerror=fin; r.readAsDataURL(f);
+  });
+  ev.target.value='';
+}
+function kpiView(i){ const im=(DB.kpiImages||[])[i]; if(!im) return;
+  const el=document.getElementById('kpiOvImg'); el.src=im.data; el.style.maxWidth='100%';
+  document.getElementById('kpiOvTitle').textContent=im.name||'KPI';
+  document.getElementById('kpiOv').style.display='flex';
+}
+function kpiFit(){ const im=document.getElementById('kpiOvImg'); im.style.maxWidth = (im.style.maxWidth==='none'?'100%':'none'); document.getElementById('kpiOvScroll').scrollTo(0,0); }
+function kpiClose(){ document.getElementById('kpiOv').style.display='none'; }
+function kpiDelete(i){ if(!confirm('Delete this KPI picture?')) return; (DB.kpiImages||[]).splice(i,1); save(); renderKpis(); }
 function renderQocData(d, info){
   info=info||{};
   const sales=(d.blocks||[]).find(b=>b.key==='sales');
