@@ -1122,7 +1122,7 @@ async function renderAtp(){
   h+='<div class="tiles"><div class="tile accent"><div class="n">'+view.length+'</div><div class="l">SKUs</div></div><div class="tile"><div class="n">'+fmtK(tAtp)+'</div><div class="l">ATP (available)</div></div><div class="tile"><div class="n">'+fmtK(tIn)+'</div><div class="l">In transit</div></div></div>';
   const show=view.slice(0,300);
   h+='<div class="card" style="padding:0;overflow:hidden"><div class="sgwrap"><table class="sgt"><tr><th class="l">SKU</th><th>ATP</th><th>Transit</th></tr>'
-    +show.map(r=>'<tr><td class="l">'+esc(r.desc||r.mat)+'<div class="quiet" style="font-size:11px">'+esc(r.cat)+'</div></td><td class="b" style="color:'+(r.atp<=0?'#b91c1c':'inherit')+'">'+r.atp+'</td><td>'+r.intr+'</td></tr>').join('')
+    +show.map(r=>'<tr><td class="l">'+esc(r.desc||r.mat)+'<div class="quiet" style="font-size:11px">'+(r.mat?'<b>'+esc(r.mat)+'</b>':'')+(r.cat?' \u00b7 '+esc(r.cat):'')+'</div></td><td class="b" style="color:'+(r.atp<=0?'#b91c1c':'inherit')+'">'+r.atp+'</td><td>'+r.intr+'</td></tr>').join('')
     +'</table></div></div>';
   if(view.length>300) h+='<p class="quiet" style="text-align:center">Showing top 300 of '+view.length+' \u2014 search to narrow.</p>';
   body.innerHTML=h;
@@ -1592,7 +1592,7 @@ function renderGuide(){
   // What's new
   h+=gSec('🆕 What\u2019s new (latest first)',
     b('26 Dec 2026')
-    +p('\u2022 <b>Depot stock (ATP)</b> simplified \u2014 table now shows just <b>ATP</b> (what\u2019s available to order) and <b>Transit</b>; sorted by highest ATP. Depot picker shows <b>VABH first, then ABDH</b>.<br>\u2022 Cloud build now <b>auto-retries the save</b> so overlapping builds no longer send GitHub \u201cfailed\u201d emails.')
+    +p('\u2022 <b>Depot stock (ATP)</b> simplified \u2014 table now shows just <b>ATP</b> (what\u2019s available to order) and <b>Transit</b>; sorted by highest ATP. Depot picker shows <b>VABH first, then ABDH</b>, and each row now shows its <b>material code</b> (to tell apart the same pack under two codes).<br>\u2022 Cloud build now <b>auto-retries the save</b> so overlapping builds no longer send GitHub \u201cfailed\u201d emails.')
     +b('25 Dec 2026')
     +p('\u2022 New <b>Depot stock (ATP)</b> and <b>Primary (sell-in)</b> sections (More) \u2014 forwarded from Outlook to faijan.labs, built in the cloud, encrypted.<br>\u2022 QOC now tracks <b>S2B (Schedule to Bill)</b> instead of S2D.<br>\u2022 Fixed TA / MD-TA / Launch Packs that were showing 0 (parameter-name matching).<br>\u2022 Added RS <b>Monolistic</b> & <b>Khemani</b> \u2014 QOC now auto-adapts to any RS count.<br>\u2022 <b>KPIs moved into the KPI tab</b> (bottom bar, renamed from Targets) \u2014 use the <b>Keynote</b> chip; pictures load via <b>email \u2192 cloud</b> (reliable on every device) with <b>pinch-to-zoom</b>.<br>\u2022 New <b>Drives & rewards</b> tracker (More) \u2014 never forget a completed drive or an unclaimed reward; Home flags what needs attention.<br>\u2022 Added this <b>User guide</b>.')
     +b('24 Dec 2026')
@@ -1666,7 +1666,7 @@ function renderGuide(){
   h+=gSec('📦 Depot stock (ATP)',
     p('See what stock is in your depots (VABH / ABDH) each day, by SKU.')
     +b('How it updates')+p('Forward the <b>DEPOTWISE ATP</b> report from Outlook to faijan.labs (filename has \u201cATP\u201d). The cloud reads it, keeps your depots, encrypts it \u2014 appears in the app within ~15 min.')
-    +b('Reading it')+p('Depot picker shows <b>VABH first, then ABDH</b>. Pick a depot, filter by category, or search a SKU. The table shows only what you need: <b>ATP</b> = available to order from the depot (ATP \u2264 0 shows red), <b>Transit</b> = stock on the way in. Sorted by highest ATP. The tiles total your selection.'));
+    +b('Reading it')+p('Depot picker shows <b>VABH first, then ABDH</b>. Pick a depot, filter by category, or search a SKU. The table shows only what you need: <b>ATP</b> = available to order from the depot (ATP \u2264 0 shows red), <b>Transit</b> = stock on the way in. Each row shows its <b>material code</b> under the name, so if the same pack sits under two codes you can see which code holds the ATP / transit. Sorted by highest ATP. The tiles total your selection.'));
 
   // Primary
   h+=gSec('🧾 Primary (sell-in)',
