@@ -251,6 +251,10 @@
   <!-- MORE -->
   <section class="view" id="v-more">
     <h2 class="sec">Field data</h2>
+    <div class="card tap" onclick="go('drives')">
+      <p class="ttl">🏁 Drives & rewards</p>
+      <p class="sub">Track drives for you / salesmen / RS — their deadline, whether you achieved them, and whether the reward is still owed.</p>
+    </div>
     <div class="card tap" onclick="go('outlets')">
       <p class="ttl">🏪 Outlets & Coverage</p>
       <p class="sub">Outlet lookup & sales trend, salesman & beat coverage, gaps, territory trends.</p>
@@ -335,6 +339,12 @@
     <h2 class="sec">User guide</h2>
     <div id="guideBody"></div>
   </section>
+
+  <!-- DRIVES -->
+  <section class="view" id="v-drives">
+    <h2 class="sec">Drives & rewards</h2>
+    <div id="drivesBody"></div>
+  </section>
 </main>
 
 <!-- Full-screen KPI image viewer -->
@@ -375,7 +385,7 @@
    ============================================================ */
 
 const KEY = 'mwd_data_v1';
-const DEFAULTS = { targets:[], prospects:[], team:[], todos:[], scores:{}, kpiImages:[], meta:{owner:'', updatedAt:null} };
+const DEFAULTS = { targets:[], prospects:[], team:[], todos:[], scores:{}, kpiImages:[], drives:[], meta:{owner:'', updatedAt:null} };
 const SEED_PROSPECTS = [];
 let DB = load();
 let cur = 'home';
@@ -447,6 +457,15 @@ function renderHome(){
     <div class="tile"><div class="n">${workToday}</div><div class="l">Team to work with today</div></div>`;
 
   let h='';
+  const _dv=DB.drives||[];
+  const _rev=_dv.filter(x=>driveStatus(x)==='review').length;
+  const _rew=_dv.filter(x=>driveStatus(x)==='reward').length;
+  const _soon=_dv.filter(x=>{ if(driveStatus(x)!=='running') return false; const dl=driveDaysLeft(x); return dl!=null&&dl>=0&&dl<=7; }).length;
+  if(_rev||_rew||_soon){ const parts=[];
+    if(_rev) parts.push('<b>'+_rev+'</b> to review');
+    if(_rew) parts.push('<b>'+_rew+'</b> reward'+(_rew>1?'s':'')+' pending');
+    if(_soon) parts.push('<b>'+_soon+'</b> ending soon');
+    h+='<div class="card tap" style="border-left:4px solid #f59e0b" onclick="go(\'drives\')"><p class="ttl" style="margin:0">🏁 Drives need attention</p><p class="sub" style="margin:4px 0 0">'+parts.join(' \u00b7 ')+' \u2014 tap to review</p></div>'; }
   const wt = DB.team.filter(t=>t.workToday);
   if(wt.length){
     h+='<h2 class="sec">Work with today</h2>';
@@ -942,6 +961,7 @@ function render(){
   else if(cur==='alerts') renderAlerts();
   else if(cur==='kpis') renderKpis();
   else if(cur==='guide') renderGuide();
+  else if(cur==='drives') renderDrives();
   else if(cur==='history'){ histTargetId='historyBody'; renderHistory(); }
 }
 
@@ -956,6 +976,7 @@ function openAdd(){
   else if(cur==='prospects') formProspect();
   else if(cur==='team') formTeam();
   else if(cur==='todo') formTodo();
+  else if(cur==='drives') formDrive();
 }
 function view(sec,id){ if(sec==='targets') formTarget(id); else if(sec==='prospects') formProspect(id); else if(sec==='team') formTeam(id); else if(sec==='todo') formTodo(id); }
 function openSheet(html){ document.getElementById('sheetBody').innerHTML=html; ov.classList.add('open'); }
@@ -989,6 +1010,70 @@ function saveTarget(id){
   if(!id) DB.targets.unshift(o);
   save(); closeSheet(); render();
 }
+
+/* ===================== DRIVES & REWARDS ===================== */
+const DRIVE_FOR=['Employee','Salesman','RS'];
+function driveStatus(d){
+  const ended = d.end && d.end < today();
+  if(d.achieved==null) return ended ? 'review' : 'running';
+  if(d.achieved===true && !d.rewardReceived) return 'reward';
+  return 'done';
+}
+function driveDaysLeft(d){ if(!d.end) return null; return Math.round((new Date(d.end+'T00:00:00')-new Date(today()+'T00:00:00'))/86400000); }
+function drivePill(s){ const m={review:['#b91c1c','#fde8e8','Needs review'],reward:['#9a6b00','#fff3d6','Reward pending'],running:['#1d4ed8','#e5edff','Running'],done:['#5a6a7a','#eef1f5','Done']}[s];
+  return '<span style="background:'+m[1]+';color:'+m[0]+';font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap">'+m[2]+'</span>'; }
+function renderDrives(){
+  const body=document.getElementById('drivesBody'); if(!body) return;
+  const dv=(DB.drives||[]).slice();
+  const rank={review:0,reward:1,running:2,done:3};
+  dv.sort((a,b)=>{ const r=rank[driveStatus(a)]-rank[driveStatus(b)]; return r||((a.end||'').localeCompare(b.end||'')); });
+  let h='<div class="card"><p class="sub" style="margin-top:0">Add every drive you get \u2014 for you, a salesman, or an RS. After it ends, the app flags it so you mark whether you <b>achieved</b> it and whether the <b>reward is received</b> \u2014 nothing gets forgotten.</p><div class="rowbtns"><button class="btn btn-primary btn-block" onclick="formDrive()">\u2795 Add a drive</button></div></div>';
+  if(!dv.length){ h+='<div class="card"><p class="ttl">No drives yet</p><p class="sub">Tap \u201cAdd a drive\u201d when you get one \u2014 note who it\u2019s for, the deadline and the reward.</p></div>'; body.innerHTML=h; return; }
+  const badge=(t)=>'<span style="background:#eef1f5;color:#445;font-size:11px;font-weight:600;padding:3px 8px;border-radius:6px">'+esc(t)+'</span>';
+  h+=dv.map(d=>{
+    const st=driveStatus(d), dl=driveDaysLeft(d);
+    let act='';
+    if(d.achieved==null){ act='<div class="rowbtns" style="margin-top:8px"><button class="btn btn-primary btn-sm" onclick="driveSet(\''+d.id+'\',true)">\u2713 Achieved</button><button class="btn btn-line btn-sm" onclick="driveSet(\''+d.id+'\',false)">\u2717 Not achieved</button></div>'; }
+    else if(d.achieved===true && !d.rewardReceived){ act='<div class="rowbtns" style="margin-top:8px"><button class="btn btn-primary btn-sm" onclick="driveReward(\''+d.id+'\',true)">\uD83C\uDF81 Reward received</button><button class="btn btn-line btn-sm" onclick="driveSet(\''+d.id+'\',null)">Undo</button></div>'; }
+    else if(d.achieved===true){ act='<p class="sub" style="margin:8px 0 0;color:#15803d">\u2713 Achieved \u00b7 reward received <a onclick="driveReward(\''+d.id+'\',false)" style="color:#1d4ed8">(undo)</a></p>'; }
+    else { act='<p class="sub" style="margin:8px 0 0">\u2717 Not achieved <a onclick="driveSet(\''+d.id+'\',null)" style="color:#1d4ed8">(undo)</a></p>'; }
+    const period=(d.start?fmtDate(d.start):'')+(d.end?' \u2192 '+fmtDate(d.end):'');
+    const soon=(st==='running'&&dl!=null&&dl>=0&&dl<=7)?' <span style="color:#b45309;font-weight:600">\u00b7 '+dl+'d left</span>':'';
+    return '<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><p class="ttl" style="margin:0;flex:1">'+esc(d.name)+'</p>'+drivePill(st)+'</div>'
+      +'<p class="sub" style="margin:6px 0 2px">'+badge(d.forType||'')+(d.who?' '+esc(d.who):'')+'</p>'
+      +(period?'<p class="sub" style="margin:2px 0">\uD83D\uDCC5 '+period+soon+'</p>':'')
+      +(d.target?'<p class="sub" style="margin:2px 0">\uD83C\uDFAF '+esc(d.target)+'</p>':'')
+      +(d.reward?'<p class="sub" style="margin:2px 0">\uD83C\uDF81 '+esc(d.reward)+'</p>':'')
+      +(d.notes?'<p class="quiet" style="margin:4px 0 0">'+esc(d.notes)+'</p>':'')
+      +act
+      +'<div class="rowbtns" style="margin-top:8px"><button class="btn btn-line btn-sm" onclick="formDrive(\''+d.id+'\')">Edit</button></div></div>';
+  }).join('');
+  body.innerHTML=h;
+}
+function formDrive(id){
+  const d=id?(DB.drives||[]).find(x=>x.id===id):{forType:'Employee'};
+  const seg=DRIVE_FOR.map(s=>'<label><input type="radio" name="dfor" value="'+s+'" '+(d.forType===s?'checked':'')+'><span>'+s+'</span></label>').join('');
+  openSheet('<h3>'+(id?'Edit':'Add')+' drive</h3>'
+    +'<label>Drive name *</label><input id="f_dname" value="'+esc(d.name||'')+'" placeholder="e.g. Dove focus drive, Dec QPB bonanza">'
+    +'<label>For</label><div class="seg">'+seg+'</div>'
+    +'<label>Who (optional)</label><input id="f_dwho" value="'+esc(d.who||'')+'" placeholder="salesman / RS name, or leave blank">'
+    +'<div class="two"><div><label>Start</label><input id="f_dstart" type="date" value="'+esc(d.start||'')+'"></div><div><label>End / deadline</label><input id="f_dend" type="date" value="'+esc(d.end||'')+'"></div></div>'
+    +'<label>Target / criteria</label><input id="f_dtarget" value="'+esc(d.target||'')+'" placeholder="what has to be achieved">'
+    +'<label>Reward</label><input id="f_dreward" value="'+esc(d.reward||'')+'" placeholder="\u20b9 amount, gift, trip, points...">'
+    +'<label>Notes</label><textarea id="f_dnotes" placeholder="Conditions, slabs, remarks...">'+esc(d.notes||'')+'</textarea>'
+    +'<div class="rowbtns" style="margin-top:16px"><button class="btn btn-primary btn-block" onclick="saveDrive(\''+(id||'')+'\')">Save</button></div>'
+    +(id?'<button class="btn btn-line danger btn-block" style="margin-top:9px" onclick="del(\'drives\',\''+id+'\')">Delete</button>':''));
+}
+function saveDrive(id){
+  if(!val('f_dname')){ alert('Please add a drive name.'); return; }
+  const o=id?(DB.drives||[]).find(x=>x.id===id):{id:uid(),achieved:null,rewardReceived:false,ts:Date.now()};
+  o.name=val('f_dname'); const r=document.querySelector('input[name="dfor"]:checked'); o.forType=r?r.value:'Employee';
+  o.who=val('f_dwho'); o.start=val('f_dstart'); o.end=val('f_dend'); o.target=val('f_dtarget'); o.reward=val('f_dreward'); o.notes=val('f_dnotes');
+  if(!id){ DB.drives=DB.drives||[]; DB.drives.unshift(o); }
+  save(); closeSheet(); render();
+}
+function driveSet(id,v){ const d=(DB.drives||[]).find(x=>x.id===id); if(!d) return; d.achieved=v; if(v!==true) d.rewardReceived=false; save(); renderDrives(); }
+function driveReward(id,v){ const d=(DB.drives||[]).find(x=>x.id===id); if(!d) return; d.rewardReceived=v; save(); renderDrives(); }
 
 /* ---- PROSPECT form ---- */
 function formProspect(id){
@@ -1413,7 +1498,7 @@ function renderGuide(){
   // What's new
   h+=gSec('🆕 What\u2019s new (latest first)',
     b('25 Dec 2026')
-    +p('\u2022 QOC now tracks <b>S2B (Schedule to Bill)</b> instead of S2D.<br>\u2022 Fixed TA / MD-TA / Launch Packs that were showing 0 (parameter-name matching).<br>\u2022 Added RS <b>Monolistic</b> & <b>Khemani</b> \u2014 QOC now auto-adapts to any RS count.<br>\u2022 <b>KPIs moved into the KPI tab</b> (bottom bar, renamed from Targets) \u2014 use the <b>Keynote</b> chip; pictures load via <b>email \u2192 cloud</b> (reliable on every device) with <b>pinch-to-zoom</b>.<br>\u2022 Added this <b>User guide</b>.')
+    +p('\u2022 QOC now tracks <b>S2B (Schedule to Bill)</b> instead of S2D.<br>\u2022 Fixed TA / MD-TA / Launch Packs that were showing 0 (parameter-name matching).<br>\u2022 Added RS <b>Monolistic</b> & <b>Khemani</b> \u2014 QOC now auto-adapts to any RS count.<br>\u2022 <b>KPIs moved into the KPI tab</b> (bottom bar, renamed from Targets) \u2014 use the <b>Keynote</b> chip; pictures load via <b>email \u2192 cloud</b> (reliable on every device) with <b>pinch-to-zoom</b>.<br>\u2022 New <b>Drives & rewards</b> tracker (More) \u2014 never forget a completed drive or an unclaimed reward; Home flags what needs attention.<br>\u2022 Added this <b>User guide</b>.')
     +b('24 Dec 2026')
     +p('\u2022 QOC <b>month-close archive</b> \u2014 closed months saved & viewable; new month on the board.<br>\u2022 QOC <b>per-RS carry-forward</b> \u2014 send only the RS you have; the rest keep their last value.<br>\u2022 QOC moved to the <b>Home</b> tab; SGSA = Secondary / MIS / History.')
     +b('23 Dec 2026')
@@ -1473,6 +1558,13 @@ function renderGuide(){
     +b('🔔 Alerts + Telegram')+p('Secondary-target changes after finalize, and other notifications. When data updates in the cloud, you also get an <b>instant Telegram ping</b> from your bot.')
     +b('⬇ Backup / Restore')+p('Save all app data to a file, restore on a new phone.')
     +b('⚙ Settings & Cloud sync')+p('Your name/territory, and the sync URL + secret that keep phone & laptop in step.'));
+
+  // Drives
+  h+=gSec('🏁 Drives & rewards',
+    p('Track every drive you receive \u2014 for <b>you</b>, a <b>salesman</b>, or an <b>RS</b> \u2014 so you never forget whether it was completed or whether the reward is still owed.')
+    +b('Add a drive')+p('More \u2192 Drives & rewards \u2192 \u201cAdd a drive\u201d (or the + button). Fill the name, who it\u2019s for, start/end dates, target and reward.')
+    +b('What the statuses mean')+p('\u2022 <b>Running</b> \u2014 still open (shows \u201cN d left\u201d when \u22647 days to the deadline).<br>\u2022 <b>Needs review</b> \u2014 the deadline passed and you haven\u2019t marked the result \u2192 tap <b>\u2713 Achieved</b> or <b>\u2717 Not achieved</b>.<br>\u2022 <b>Reward pending</b> \u2014 achieved but reward not yet received \u2192 tap <b>\uD83C\uDF81 Reward received</b> when you get it.<br>\u2022 <b>Done</b> \u2014 fully closed.')
+    +b('Home reminder')+p('Home shows a <b>\u201cDrives need attention\u201d</b> banner whenever something is to review, a reward is pending, or a drive ends within 7 days \u2014 so a drive from months ago never slips through.'));
 
   // Terms
   h+=gSec('📘 Key terms',
