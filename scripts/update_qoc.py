@@ -29,8 +29,9 @@ STORE_PATH = os.environ.get("QOC_STORE_PATH", os.path.join(ROOT, "qoc_store.enc"
 # saved here so the app can still show past months. Keeps the last 12.
 ARCHIVE_PATH = os.environ.get("QOC_ARCHIVE_PATH", os.path.join(ROOT, "qoc_archive.enc"))
 
-RS_NAMES = {"10C253": "Dhruva Enterprise", "101458": "Om Agencies", "10C711": "Confiance"}
-RS_ORDER = ["10C253", "101458", "10C711"]   # preferred display order for known RS
+RS_NAMES = {"10C253": "Dhruva Enterprise", "101458": "Om Agencies", "10C711": "Confiance",
+            "10C676": "Monolistic", "134083": "Khemani"}
+RS_ORDER = ["10C253", "101458", "10C711", "10C676", "134083"]   # preferred display order for known RS
 
 def rs_name(code):
     # Known RS -> friendly name; any new RS shows by its code until you add it above.
@@ -50,7 +51,14 @@ BLOCKS = [
     ("MD-Total Assortment",   "md_ta",     "MD-Total Assortment",      "count"),
     ("Launch Packs (IQ)",     "launch_iq", "Launch Packs (IQ)",        "count"),
 ]
-ECO_PARAM, S2D_PARAM = "ECO", "Schedule to Delivery(S2D)"
+ECO_PARAM, S2B_PARAM = "ECO", "Schedule to Billing(S2B)"
+
+def pfind(d, base):
+    # Match a parameter by its base name, tolerating suffixes like "(With N-2 MOC Return)".
+    if base in d: return d[base]
+    for k in d:
+        if k.startswith(base + "("): return d[k]
+    return None
 
 def pct(a, t):
     return round(a / t * 100, 1) if t else 0.0
@@ -80,8 +88,10 @@ def compute_from_files(files):
     """files: dict {(rs_code, 'PP'|'DFN'): summary_dict}"""
     def val(code, plg, param):
         d = files.get((code, plg))
-        if not d or param not in d: return (0.0, 0.0)
-        t, a = d[param]; return (float(t or 0), float(a or 0))
+        if not d: return (0.0, 0.0)
+        hit = pfind(d, param)
+        if not hit: return (0.0, 0.0)
+        t, a = hit; return (float(t or 0), float(a or 0))
     order = rs_order_from_files(files)
     blocks = []
     for param, key, name, kind in BLOCKS:
@@ -98,18 +108,18 @@ def compute_from_files(files):
             tot[k] = sum(r[k] for r in rows)
         tot["pp_p"]=pct(tot["pp_a"],tot["pp_t"]); tot["df_p"]=pct(tot["df_a"],tot["df_t"]); tot["t_p"]=pct(tot["t_a"],tot["t_t"])
         blocks.append(dict(key=key, name=name, kind=kind, rows=rows, total=tot))
-    # ECO & S2D (RS-level; identical across a RS's two files)
+    # ECO & S2B (RS-level; identical across a RS's two files)
     erows = []
     for code in order:
         d = files.get((code, "PP")) or files.get((code, "DFN")) or {}
-        et, ea = d.get(ECO_PARAM, (0, 0)); st, sa = d.get(S2D_PARAM, (0, 0))
+        et, ea = pfind(d, ECO_PARAM) or (0, 0); st, sa = pfind(d, S2B_PARAM) or (0, 0)
         et, ea, st, sa = float(et or 0), float(ea or 0), float(st or 0), float(sa or 0)
         erows.append(dict(rs=rs_name(code), eco_t=round(et), eco_a=round(ea), eco_p=pct(ea, et),
-                          s2d_t=round(st), s2d_a=round(sa), s2d_p=pct(sa, st)))
+                          s2b_t=round(st), s2b_a=round(sa), s2b_p=pct(sa, st)))
     etot = dict(rs="GRAND TOTAL")
-    for k in ("eco_t","eco_a","s2d_t","s2d_a"): etot[k]=sum(r[k] for r in erows)
-    etot["eco_p"]=pct(etot["eco_a"],etot["eco_t"]); etot["s2d_p"]=pct(etot["s2d_a"],etot["s2d_t"])
-    return {"blocks": blocks, "eco_s2d": {"rows": erows, "total": etot}}
+    for k in ("eco_t","eco_a","s2b_t","s2b_a"): etot[k]=sum(r[k] for r in erows)
+    etot["eco_p"]=pct(etot["eco_a"],etot["eco_t"]); etot["s2b_p"]=pct(etot["s2b_a"],etot["s2b_t"])
+    return {"blocks": blocks, "eco_s2b": {"rows": erows, "total": etot}}
 
 def gather_files_from_dir(d):
     files = {}
@@ -182,7 +192,7 @@ def compute_from_report(body):
             if t == lbl or t.startswith(lbl + " "):
                 cur = key; secs[key] = []; break
         else:
-            if "ECO" in t and "S2D" in t: cur = "eco_s2d"; secs[cur] = []
+            if "ECO" in t and ("S2B" in t or "S2D" in t): cur = "eco_s2b"; secs[cur] = []
         if cur and ln.lstrip().startswith("|"):
             secs.setdefault(cur, []).append(ln)
     blocks = []
@@ -207,15 +217,15 @@ def compute_from_report(body):
         nm,kd=name_kind[key]; blocks.append(dict(key=key,name=nm,kind=kd,rows=rows,total=tot))
     erows=[]
     for code in RS_ORDER:
-        cells = grab(secs.get("eco_s2d", []), RS_NAMES[code])
+        cells = grab(secs.get("eco_s2b", []), RS_NAMES[code])
         nums = [_num(c) for c in cells[1:7]] if cells and len(cells)>=7 else [0]*6
         et,ea,_,st,sa,_ = nums
         erows.append(dict(rs=RS_NAMES[code],eco_t=round(et),eco_a=round(ea),eco_p=pct(ea,et),
-            s2d_t=round(st),s2d_a=round(sa),s2d_p=pct(sa,st)))
+            s2b_t=round(st),s2b_a=round(sa),s2b_p=pct(sa,st)))
     etot=dict(rs="GRAND TOTAL")
-    for k in ("eco_t","eco_a","s2d_t","s2d_a"): etot[k]=sum(r[k] for r in erows)
-    etot["eco_p"]=pct(etot["eco_a"],etot["eco_t"]); etot["s2d_p"]=pct(etot["s2d_a"],etot["s2d_t"])
-    return {"blocks":blocks,"eco_s2d":{"rows":erows,"total":etot}}
+    for k in ("eco_t","eco_a","s2b_t","s2b_a"): etot[k]=sum(r[k] for r in erows)
+    etot["eco_p"]=pct(etot["eco_a"],etot["eco_t"]); etot["s2b_p"]=pct(etot["s2b_a"],etot["s2b_t"])
+    return {"blocks":blocks,"eco_s2b":{"rows":erows,"total":etot}}
 
 def fetch_report_from_gmail(M, days=20):
     since = (datetime.date.today() - datetime.timedelta(days=days)).strftime("%d-%b-%Y")

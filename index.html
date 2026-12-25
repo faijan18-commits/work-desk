@@ -1277,11 +1277,12 @@ function qocBlock(b){
 }
 function qocEco(e){
   const c3=(t,a,p)=>'<td>'+qNum(t)+'</td><td class="b">'+qNum(a)+'</td><td>'+sgAch(p)+'</td>';
-  const r=e.rows.map(x=>'<tr><td class="l">'+esc(x.rs)+'</td>'+c3(x.eco_t,x.eco_a,x.eco_p)+c3(x.s2d_t,x.s2d_a,x.s2d_p)+'</tr>').join('');
+  const s2=(x,f)=> (x['s2b_'+f]!=null?x['s2b_'+f]:(x['s2d_'+f]||0));  // new S2B, fall back to old S2D data
+  const r=e.rows.map(x=>'<tr><td class="l">'+esc(x.rs)+'</td>'+c3(x.eco_t,x.eco_a,x.eco_p)+c3(s2(x,'t'),s2(x,'a'),s2(x,'p'))+'</tr>').join('');
   const g=e.total;
-  const tot='<tr class="gt"><td class="l">GRAND TOTAL</td>'+c3(g.eco_t,g.eco_a,g.eco_p)+c3(g.s2d_t,g.s2d_a,g.s2d_p)+'</tr>';
-  return '<h2 class="sec">ECO &amp; Schedule to Delivery (S2D)</h2><div class="card" style="padding:0;overflow:hidden"><div class="sgwrap"><table class="sgt sgt2">'
-    +'<tr><th class="l" rowspan="2">RS Partner</th><th colspan="3">ECO</th><th colspan="3">S2D</th></tr>'
+  const tot='<tr class="gt"><td class="l">GRAND TOTAL</td>'+c3(g.eco_t,g.eco_a,g.eco_p)+c3(s2(g,'t'),s2(g,'a'),s2(g,'p'))+'</tr>';
+  return '<h2 class="sec">ECO &amp; Schedule to Billing (S2B)</h2><div class="card" style="padding:0;overflow:hidden"><div class="sgwrap"><table class="sgt sgt2">'
+    +'<tr><th class="l" rowspan="2">RS Partner</th><th colspan="3">ECO</th><th colspan="3">S2B</th></tr>'
     +'<tr>'+('<th>Tgt</th><th>Ach</th><th>%</th>'.repeat(2))+'</tr>'+r+tot+'</table></div></div>';
 }
 function qocSetSrc(s){ try{ localStorage.setItem('mwd_qoc_src',s); }catch(_){} qocReload(); }
@@ -1319,8 +1320,8 @@ function renderQocData(d, info){
   else { h+='<div class="rowbtns" style="margin:-2px 0 12px"><button class="btn btn-line btn-sm" onclick="qocReload()">\u21bb Refresh</button><button class="btn btn-line btn-sm" onclick="qocUpload()">\u2b06 Upload QOC files</button><button class="btn btn-line btn-sm" onclick="sgsaForget()">Change password</button></div>'; }
   h+=tiles;
   (d.blocks||[]).forEach(b=> h+=qocBlock(b));
-  if(d.eco_s2d) h+=qocEco(d.eco_s2d);
-  h+='<p class="quiet" style="padding:6px 2px 2px">% colour: green \u2265 70, amber 40\u201370, red < 40 (negative = net returns). Sales &amp; Sales-MD in \u20b9; TA / MD-TA / Launch Packs are counts. ECO &amp; S2D are RS-level.</p>';
+  const ecoBlk=d.eco_s2b||d.eco_s2d; if(ecoBlk) h+=qocEco(ecoBlk);
+  h+='<p class="quiet" style="padding:6px 2px 2px">% colour: green \u2265 70, amber 40\u201370, red < 40 (negative = net returns). Sales &amp; Sales-MD in \u20b9; TA / MD-TA / Launch Packs are counts. ECO &amp; S2B are RS-level.</p>';
   return h;
 }
 /* ---- Option C: manual upload, parsed in the browser ---- */
@@ -1347,8 +1348,8 @@ function qocUpload(){
 }
 function qocFixRef(ws){ let mr=0,mc=0,any=false; for(const k in ws){ if(k[0]==='!') continue; any=true; const d=XLSX.utils.decode_cell(k); if(d.r>mr)mr=d.r; if(d.c>mc)mc=d.c; } if(any) ws['!ref']=XLSX.utils.encode_range({s:{r:0,c:0},e:{r:mr,c:mc}}); }
 async function qocFromFiles(fileList){
-  const RSN={'10C253':'Dhruva Enterprise','101458':'Om Agencies','10C711':'Confiance'};
-  const PREF=['10C253','101458','10C711'];  // preferred order for known RS
+  const RSN={'10C253':'Dhruva Enterprise','101458':'Om Agencies','10C711':'Confiance','10C676':'Monolistic','134083':'Khemani'};
+  const PREF=['10C253','101458','10C711','10C676','134083'];  // preferred order for known RS
   const RNAME=c=>RSN[c]||c;                 // unknown RS shows by its code
   const PARAMS=[['Sales','sales','Sales','money'],['Sales - MD','sales_md','Sales - MD','money'],['Total Assortment(TA)','ta','Total Assortment (TA)','count'],['MD-Total Assortment','md_ta','MD-Total Assortment','count'],['Launch Packs (IQ)','launch_iq','Launch Packs (IQ)','count']];
   const picked={}; const pickedCodes=new Set(); let got=0;
@@ -1384,7 +1385,8 @@ async function qocFromFiles(fileList){
   const ORDER=PREF.filter(c=>seen.includes(c)).concat(seen.filter(c=>!PREF.includes(c)).sort());
   const rs_status=ORDER.map(code=>({rs:RNAME(code),code,date:(gs.meta[code]||{}).date||'',fresh:pickedCodes.has(code)}));
   const pc=(a,t)=> t?Math.round(a/t*1000)/10:0;
-  const get=(code,plg,p)=>{ const v=(store[code+'_'+plg]||{})[p]; return v?[v[0],v[1]]:[0,0]; };
+  const pfind=(o,base)=>{ if(o[base]) return o[base]; for(const k in o){ if(k.indexOf(base+'(')===0) return o[k]; } return null; };  // tolerate "(With N-2 MOC Return)" suffixes
+  const get=(code,plg,p)=>{ const v=pfind(store[code+'_'+plg]||{},p); return v?[v[0],v[1]]:[0,0]; };
   const blocks=PARAMS.map(([param,key,name,kind])=>{
     const rows=ORDER.map(code=>{ const pp=get(code,'PP',param),df=get(code,'DFN',param); const tt=pp[0]+df[0],ta=pp[1]+df[1];
       return {rs:RNAME(code),pp_t:Math.round(pp[0]),pp_a:Math.round(pp[1]),pp_p:pc(pp[1],pp[0]),df_t:Math.round(df[0]),df_a:Math.round(df[1]),df_p:pc(df[1],df[0]),t_t:Math.round(tt),t_a:Math.round(ta),t_p:pc(ta,tt)}; });
@@ -1392,12 +1394,12 @@ async function qocFromFiles(fileList){
     tot.pp_p=pc(tot.pp_a,tot.pp_t);tot.df_p=pc(tot.df_a,tot.df_t);tot.t_p=pc(tot.t_a,tot.t_t);
     return {key,name,kind,rows,total:tot};
   });
-  const erows=ORDER.map(code=>{ const d=store[code+'_PP']||store[code+'_DFN']||{}; const e=d['ECO']||[0,0],s=d['Schedule to Delivery(S2D)']||[0,0];
-    return {rs:RNAME(code),eco_t:Math.round(e[0]),eco_a:Math.round(e[1]),eco_p:pc(e[1],e[0]),s2d_t:Math.round(s[0]),s2d_a:Math.round(s[1]),s2d_p:pc(s[1],s[0])}; });
-  const et={rs:'GRAND TOTAL'}; ['eco_t','eco_a','s2d_t','s2d_a'].forEach(k=>et[k]=erows.reduce((s,r)=>s+r[k],0));
-  et.eco_p=pc(et.eco_a,et.eco_t);et.s2d_p=pc(et.s2d_a,et.s2d_t);
+  const erows=ORDER.map(code=>{ const d=store[code+'_PP']||store[code+'_DFN']||{}; const e=pfind(d,'ECO')||[0,0],s=pfind(d,'Schedule to Billing(S2B)')||[0,0];
+    return {rs:RNAME(code),eco_t:Math.round(e[0]),eco_a:Math.round(e[1]),eco_p:pc(e[1],e[0]),s2b_t:Math.round(s[0]),s2b_a:Math.round(s[1]),s2b_p:pc(s[1],s[0])}; });
+  const et={rs:'GRAND TOTAL'}; ['eco_t','eco_a','s2b_t','s2b_a'].forEach(k=>et[k]=erows.reduce((s,r)=>s+r[k],0));
+  et.eco_p=pc(et.eco_a,et.eco_t);et.s2b_p=pc(et.s2b_a,et.s2b_t);
   const now=new Date().toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',hour12:true});
-  return {_got:got,moc:curMoc,ts:Date.now(),updated_at:now,source:'Manual upload (this phone)',blocks,eco_s2d:{rows:erows,total:et},rs_status};
+  return {_got:got,moc:curMoc,ts:Date.now(),updated_at:now,source:'Manual upload (this phone)',blocks,eco_s2b:{rows:erows,total:et},rs_status};
 }
 /* ---- SGSA tab: 3-way toggle (Secondary | MIS | QOC) ---- */
 function sgsaSetMode(m){ sgsaMode=m; renderSgsa(); }
