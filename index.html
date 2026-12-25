@@ -259,10 +259,6 @@
       <p class="ttl">📈 History & performance</p>
       <p class="sub">Each employee & RS, MOC by MOC, with quarterly and yearly roll-ups.</p>
     </div>
-    <div class="card tap" onclick="go('kpis')">
-      <p class="ttl">📑 KPIs & keynote</p>
-      <p class="sub">2027 KPI scorecards and reference pictures. Tap to view full-screen & zoom.</p>
-    </div>
     <div class="card tap" onclick="go('guide')">
       <p class="ttl">📖 User guide</p>
       <p class="sub">What each part of the app does and the logic behind it. Updated with every change — read this if you're ever stuck.</p>
@@ -345,12 +341,13 @@
 <div id="kpiOv" style="position:fixed;inset:0;z-index:70;background:#0f1423;display:none;flex-direction:column">
   <div style="display:flex;align-items:center;gap:8px;padding:10px 12px;color:#fff;background:#1a2133">
     <span id="kpiOvTitle" style="flex:1;font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
-    <button onclick="kpiFit()" style="background:#2b3550;color:#fff;border:none;border-radius:8px;padding:7px 12px;font-size:13px;font-weight:600">Fit / 100%</button>
+    <button onclick="kpiReset()" style="background:#2b3550;color:#fff;border:none;border-radius:8px;padding:7px 12px;font-size:13px;font-weight:600">Reset</button>
     <button onclick="kpiClose()" style="background:#2b3550;color:#fff;border:none;border-radius:8px;padding:7px 12px;font-size:13px;font-weight:600">✕ Close</button>
   </div>
-  <div id="kpiOvScroll" style="flex:1;overflow:auto;-webkit-overflow-scrolling:touch;text-align:center">
-    <img id="kpiOvImg" style="max-width:100%;height:auto;display:inline-block" alt="KPI">
+  <div id="kpiOvScroll" style="flex:1;overflow:hidden;touch-action:none;display:flex;align-items:center;justify-content:center">
+    <img id="kpiOvImg" style="max-width:100%;max-height:100%;height:auto;display:block;transform-origin:center center;will-change:transform" alt="KPI">
   </div>
+  <div style="text-align:center;color:rgba(255,255,255,.6);font-size:11.5px;padding:6px">Pinch to zoom · drag to move · double-tap to toggle</div>
 </div>
 
 <button class="fab" id="fab" onclick="openAdd()">+</button>
@@ -358,7 +355,7 @@
 <nav>
   <button data-view="home" class="on" onclick="go('home')"><svg viewBox="0 0 24 24"><path d="M3 10l9-7 9 7v9a2 2 0 0 1-2 2h-4v-6H9v6H5a2 2 0 0 1-2-2z"/></svg>Home</button>
   <button data-view="todo" onclick="go('todo')"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 1.6-2M4 12l1 1 1.6-2M4 18l1 1 1.6-2"/></svg>To-Do</button>
-  <button data-view="targets" onclick="go('targets')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".6" fill="currentColor"/></svg>Targets</button>
+  <button data-view="targets" onclick="go('targets')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".6" fill="currentColor"/></svg>KPI</button>
   <button data-view="prospects" onclick="go('prospects')"><svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>Prospects</button>
   <button data-view="team" onclick="go('team')"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-3-3.87M7 21v-2a4 4 0 0 1 3-3.87"/><circle cx="9" cy="7" r="3"/><circle cx="16" cy="8" r="2.5"/></svg>Team</button>
   <button data-view="sgsa" onclick="go('sgsa')"><svg viewBox="0 0 24 24"><path d="M4 20V11M10 20V4M16 20v-6M3 20h18"/></svg>SGSA</button>
@@ -554,9 +551,11 @@ function slabChips(slabs, a){
 }
 
 function renderTargets(){
-  const chips=[...BOARDS,'Other'];
+  const chips=[...BOARDS,'Keynote','Other'];
   document.getElementById('targetChips').innerHTML = chips.map(c=>
     `<button class="${filter.targets===c?'on':''}" onclick="setFilter('targets','${c}')">${c}</button>`).join('');
+  { const f=document.getElementById('fab'); if(f) f.style.display=(filter.targets==='Keynote')?'none':'flex'; }
+  if(filter.targets==='Keynote'){ renderKpis('targetBody'); return; }
   if(filter.targets==='Other'){ renderCustomTargets(); return; }
   renderScorecard(filter.targets);
 }
@@ -565,8 +564,7 @@ function renderScorecard(b){
   const cfg=SCORECARDS[b], sc=getScores(b), comp=computeBoard(b);
   const pct = Math.round(comp.total/5*100);
   const hasVar = cfg.params.some(p=>p.variant);
-  let h='<button class="btn btn-line btn-block" style="margin-bottom:8px" onclick="openSlabs()">📋 All score slabs (reference)</button>';
-  h+='<button class="btn btn-line btn-block" style="margin-bottom:11px" onclick="go(\'kpis\')">📑 2027 KPI keynote (reference pictures)</button>';
+  let h='<button class="btn btn-line btn-block" style="margin-bottom:11px" onclick="openSlabs()">📋 All score slabs (reference)</button>';
   h+=`<div class="card" style="background:linear-gradient(135deg,var(--blue),var(--blue-d));border:none;color:#fff">
     <div class="row"><div><p class="ttl" style="color:#fff">${b} score</p>
       <p class="sub" style="color:rgba(255,255,255,.85)">${cfg.context}</p></div>
@@ -1332,9 +1330,10 @@ function qocMonthsBar(curMoc, archMonths, sel){
 }
 
 /* ===================== KPIs & KEYNOTE ===================== */
-let _kpiAll=[];
-async function renderKpis(){
-  const body=document.getElementById('kpisBody'); if(!body) return;
+let _kpiAll=[], _kpiBody='kpisBody';
+async function renderKpis(bodyId){
+  if(bodyId) _kpiBody=bodyId;
+  const body=document.getElementById(_kpiBody)||document.getElementById('kpisBody'); if(!body) return;
   body.innerHTML='<div class="card"><p class="quiet">Loading KPIs\u2026</p></div>';
   const key=localStorage.getItem('mwd_sgsa_key');
   let cloud=[], locked=false;
@@ -1373,13 +1372,29 @@ function kpiUpload(ev){
   });
   ev.target.value='';
 }
+/* pinch / drag / double-tap zoom for the KPI viewer */
+let _kzS=1,_kzX=0,_kzY=0,_kzD0=0,_kzS0=1,_kzPX=0,_kzPY=0,_kzTap=0;
+function _kzApply(){ const im=document.getElementById('kpiOvImg'); if(im) im.style.transform='translate('+_kzX+'px,'+_kzY+'px) scale('+_kzS+')'; }
+function kpiReset(){ _kzS=1;_kzX=0;_kzY=0; _kzApply(); }
+function _kzDist(t){ return Math.hypot(t[0].clientX-t[1].clientX, t[0].clientY-t[1].clientY); }
+function _kzStart(e){ const t=e.touches;
+  if(t.length===2){ _kzD0=_kzDist(t); _kzS0=_kzS; e.preventDefault(); }
+  else if(t.length===1){ _kzPX=t[0].clientX-_kzX; _kzPY=t[0].clientY-_kzY;
+    const now=Date.now(); if(now-_kzTap<300){ if(_kzS>1) kpiReset(); else { _kzS=2.5; _kzApply(); } } _kzTap=now; }
+}
+function _kzMove(e){ const t=e.touches;
+  if(t.length===2){ let ns=_kzS0*(_kzDist(t)/(_kzD0||1)); _kzS=Math.max(1,Math.min(6,ns)); if(_kzS<=1){_kzX=0;_kzY=0;} _kzApply(); e.preventDefault(); }
+  else if(t.length===1 && _kzS>1){ _kzX=t[0].clientX-_kzPX; _kzY=t[0].clientY-_kzPY; _kzApply(); e.preventDefault(); }
+}
+function _kzWheel(e){ if(!e.ctrlKey && !e.metaKey){ /* plain wheel: still zoom in viewer */ } let ns=_kzS*(e.deltaY<0?1.15:0.87); _kzS=Math.max(1,Math.min(6,ns)); if(_kzS<=1){_kzX=0;_kzY=0;} _kzApply(); e.preventDefault(); }
 function kpiView(i){ const im=_kpiAll[i]; if(!im) return;
-  const el=document.getElementById('kpiOvImg'); el.src=im.data; el.style.maxWidth='100%';
+  kpiReset();
+  const el=document.getElementById('kpiOvImg'); el.src=im.data;
   document.getElementById('kpiOvTitle').textContent=im.name||'KPI';
   document.getElementById('kpiOv').style.display='flex';
 }
-function kpiFit(){ const im=document.getElementById('kpiOvImg'); im.style.maxWidth = (im.style.maxWidth==='none'?'100%':'none'); document.getElementById('kpiOvScroll').scrollTo(0,0); }
 function kpiClose(){ document.getElementById('kpiOv').style.display='none'; }
+(function(){ const sc=document.getElementById('kpiOvScroll'); if(sc){ sc.addEventListener('touchstart',_kzStart,{passive:false}); sc.addEventListener('touchmove',_kzMove,{passive:false}); sc.addEventListener('wheel',_kzWheel,{passive:false}); } })();
 function kpiDelete(mi){ if(!confirm('Delete this picture from this device?')) return; (DB.kpiImages||[]).splice(mi,1); save(); renderKpis(); }
 
 /* ===================== USER GUIDE ===================== */
@@ -1398,7 +1413,7 @@ function renderGuide(){
   // What's new
   h+=gSec('🆕 What\u2019s new (latest first)',
     b('25 Dec 2026')
-    +p('\u2022 QOC now tracks <b>S2B (Schedule to Bill)</b> instead of S2D.<br>\u2022 Fixed TA / MD-TA / Launch Packs that were showing 0 (parameter-name matching).<br>\u2022 Added RS <b>Monolistic</b> & <b>Khemani</b> \u2014 QOC now auto-adapts to any RS count.<br>\u2022 New <b>KPIs & keynote</b> section \u2014 pictures now load via <b>email \u2192 cloud</b> (reliable on every device).<br>\u2022 Added this <b>User guide</b>.')
+    +p('\u2022 QOC now tracks <b>S2B (Schedule to Bill)</b> instead of S2D.<br>\u2022 Fixed TA / MD-TA / Launch Packs that were showing 0 (parameter-name matching).<br>\u2022 Added RS <b>Monolistic</b> & <b>Khemani</b> \u2014 QOC now auto-adapts to any RS count.<br>\u2022 <b>KPIs moved into the KPI tab</b> (bottom bar, renamed from Targets) \u2014 use the <b>Keynote</b> chip; pictures load via <b>email \u2192 cloud</b> (reliable on every device) with <b>pinch-to-zoom</b>.<br>\u2022 Added this <b>User guide</b>.')
     +b('24 Dec 2026')
     +p('\u2022 QOC <b>month-close archive</b> \u2014 closed months saved & viewable; new month on the board.<br>\u2022 QOC <b>per-RS carry-forward</b> \u2014 send only the RS you have; the rest keep their last value.<br>\u2022 QOC moved to the <b>Home</b> tab; SGSA = Secondary / MIS / History.')
     +b('23 Dec 2026')
@@ -1418,9 +1433,10 @@ function renderGuide(){
     +p('The QOC card shows Sales tiles per RS + All-RS, then the full tables. See the <b>QOC</b> section below for the full logic.'));
 
   // Targets
-  h+=gSec('🎯 Targets (PRP / QPB / WPG)',
-    p('Your scorecards. Pick <b>PRP</b>, <b>QPB</b> or <b>WPG</b> at the top. Each shows its parameters, weightage and your score out of 5.')
-    +p('\u2022 <b>📋 All score slabs</b> \u2014 the full slab reference.<br>\u2022 <b>📑 2027 KPI keynote</b> \u2014 opens the official KPI pictures (the KPIs these scorecards are built on).')
+  h+=gSec('🎯 KPI tab (PRP / QPB / WPG + Keynote)',
+    p('The bottom <b>KPI</b> tab is where you operate everything KPI-related. Pick <b>PRP</b>, <b>QPB</b> or <b>WPG</b> for your scorecards \u2014 each shows its parameters, weightage and your score out of 5.')
+    +p('\u2022 <b>📋 All score slabs</b> \u2014 the full slab reference.<br>\u2022 <b>Keynote</b> chip \u2014 your official 2027 KPI keynote pictures. Tap a picture for full-screen; <b>pinch to zoom, drag to move, double-tap to toggle zoom</b>.')
+    +p('<b>To add/update keynote pictures:</b> email the keynote PDF(s) or images to faijan.labs with \u201cKPI\u201d in the subject \u2014 the cloud encrypts them and they appear on all your devices in ~15 min. (Or \u201cUpload (this device)\u201d for a quick local copy.)')
     +p('<i>Coming next:</i> live achievement tracking for you & your RS, mapped to the right 2027 KPI table per person/RS.'));
 
   // SGSA
@@ -1455,7 +1471,6 @@ function renderGuide(){
     b('🏪 Outlets & Coverage')+p('Outlet lookup & sales trend; salesman & beat coverage, gaps and territory trends.')
     +b('📈 History & performance')+p('The same history as the SGSA tab \u2014 employee & RS, MOC by MOC, with roll-ups.')
     +b('🔔 Alerts + Telegram')+p('Secondary-target changes after finalize, and other notifications. When data updates in the cloud, you also get an <b>instant Telegram ping</b> from your bot.')
-    +b('📑 KPIs & keynote')+p('Your KPI reference pictures, full-screen & zoom. <b>To add/update:</b> email the keynote PDF(s) or images to faijan.labs with \u201cKPI\u201d in the subject \u2014 the cloud encrypts them and they show on all devices in ~15 min. (You can also upload one just on this phone.) Stored encrypted, off the public web.')
     +b('⬇ Backup / Restore')+p('Save all app data to a file, restore on a new phone.')
     +b('⚙ Settings & Cloud sync')+p('Your name/territory, and the sync URL + secret that keep phone & laptop in step.'));
 
