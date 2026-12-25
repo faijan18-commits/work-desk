@@ -101,5 +101,16 @@ jobs:
             echo "No change to publish."
           else
             git commit -m "Update SGSA + MIS + QOC + Coverage + Alerts data"
-            git push
+            # Retry push to survive overlapping runs (another build may push first)
+            pushed=0
+            for i in 1 2 3 4 5; do
+              if git push; then pushed=1; break; fi
+              echo "push rejected (attempt $i) - rebasing on latest and retrying"
+              git fetch origin main || true
+              git rebase origin/main || { git rebase --abort || true; }
+              sleep 3
+            done
+            if [ "$pushed" != "1" ]; then
+              echo "Could not push after retries, but data built fine - a later run will carry it."
+            fi
           fi
