@@ -76,6 +76,22 @@ jobs:
           DATA_KEY: ${{ secrets.DATA_KEY }}
         run: python scripts/update_kpi.py
 
+      - name: Build Depot ATP (stock)
+        continue-on-error: true
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          DATA_KEY: ${{ secrets.DATA_KEY }}
+        run: python scripts/update_atp.py
+
+      - name: Build Primary reports
+        continue-on-error: true
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          DATA_KEY: ${{ secrets.DATA_KEY }}
+        run: python scripts/update_primary.py
+
       - name: Commit if changed
         run: |
           git config user.name "sgsa-bot"

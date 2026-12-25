@@ -255,6 +255,14 @@
       <p class="ttl">🏁 Drives & rewards</p>
       <p class="sub">Track drives for you / salesmen / RS — their deadline, whether you achieved them, and whether the reward is still owed.</p>
     </div>
+    <div class="card tap" onclick="go('atp')">
+      <p class="ttl">📦 Depot stock (ATP)</p>
+      <p class="sub">Daily stock available in your depots (VABH / ABDH) — QOH, ATP, in-transit, by SKU.</p>
+    </div>
+    <div class="card tap" onclick="go('primary')">
+      <p class="ttl">🧾 Primary (sell-in)</p>
+      <p class="sub">Daily primary per distributor across the MOC, plus category totals. Your RS highlighted.</p>
+    </div>
     <div class="card tap" onclick="go('outlets')">
       <p class="ttl">🏪 Outlets & Coverage</p>
       <p class="sub">Outlet lookup & sales trend, salesman & beat coverage, gaps, territory trends.</p>
@@ -345,6 +353,18 @@
     <h2 class="sec">Drives & rewards</h2>
     <div id="drivesBody"></div>
   </section>
+
+  <!-- DEPOT ATP -->
+  <section class="view" id="v-atp">
+    <h2 class="sec">Depot stock (ATP)</h2>
+    <div id="atpBody"></div>
+  </section>
+
+  <!-- PRIMARY -->
+  <section class="view" id="v-primary">
+    <h2 class="sec">Primary (sell-in)</h2>
+    <div id="primaryBody"></div>
+  </section>
 </main>
 
 <!-- Full-screen KPI image viewer -->
@@ -427,7 +447,7 @@ function go(v){
   cur=v; bulkNote='';
   document.querySelectorAll('.view').forEach(s=>s.classList.toggle('active', s.id==='v-'+v));
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on', b.dataset.view===v));
-  document.getElementById('fab').style.display = (v==='home'||v==='more'||v==='sgsa'||v==='outlets'||v==='alerts'||v==='history'||v==='kpis'||v==='guide') ? 'none':'flex';
+  document.getElementById('fab').style.display = (v==='home'||v==='more'||v==='sgsa'||v==='outlets'||v==='alerts'||v==='history'||v==='kpis'||v==='guide'||v==='atp'||v==='primary') ? 'none':'flex';
   window.scrollTo(0,0);
   render();
 }
@@ -962,6 +982,8 @@ function render(){
   else if(cur==='kpis') renderKpis();
   else if(cur==='guide') renderGuide();
   else if(cur==='drives') renderDrives();
+  else if(cur==='atp') renderAtp();
+  else if(cur==='primary') renderPrimary();
   else if(cur==='history'){ histTargetId='historyBody'; renderHistory(); }
 }
 
@@ -1074,6 +1096,78 @@ function saveDrive(id){
 }
 function driveSet(id,v){ const d=(DB.drives||[]).find(x=>x.id===id); if(!d) return; d.achieved=v; if(v!==true) d.rewardReceived=false; save(); renderDrives(); }
 function driveReward(id,v){ const d=(DB.drives||[]).find(x=>x.id===id); if(!d) return; d.rewardReceived=v; save(); renderDrives(); }
+
+/* ===================== DEPOT ATP + PRIMARY ===================== */
+function _lockCard(w){ return '<div class="card"><p class="ttl">Locked</p><p class="sub">Enter your data password (SGSA tab \u2192 unlock) to view '+w+'.</p></div>'; }
+function fmtK(n){ n=Math.round(n); return n>=100000?(n/100000).toFixed(1)+'L':(n>=1000?(n/1000).toFixed(1)+'k':''+n); }
+function fmtL(v){ return v>=100?(''+Math.round(v)):(Math.round(v*10)/10).toFixed(1); }
+
+let atpDepot='', atpCat='All', atpQ='', _atpData=null;
+async function renderAtp(){
+  const body=document.getElementById('atpBody'); if(!body) return;
+  const key=localStorage.getItem('mwd_sgsa_key'); if(!key){ body.innerHTML=_lockCard('depot stock'); return; }
+  if(!_atpData){ body.innerHTML='<div class="card"><p class="quiet">Loading depot stock\u2026</p></div>';
+    try{ const r=await fetch('atp.enc?t='+Date.now(),{cache:'no-store'}); if(r.ok) _atpData=JSON.parse(await decryptEnc(await r.json(),key)); }catch(e){} }
+  if(!_atpData){ body.innerHTML='<div class="card"><p class="ttl">No depot stock yet</p><p class="sub">Forward the depot ATP report to faijan.labs (filename contains \u201cATP\u201d) \u2014 it appears here within ~15 min.</p></div>'; return; }
+  const depots=_atpData.depots||[]; if(!atpDepot||!depots.includes(atpDepot)) atpDepot=depots[0]||'';
+  const all=_atpData.rows.filter(r=>r.dep===atpDepot);
+  const cats=['All',...Array.from(new Set(all.map(r=>r.pc).filter(Boolean)))];
+  let view=all.filter(r=>(atpCat==='All'||r.pc===atpCat)&&(!atpQ||((r.desc+' '+r.mat+' '+r.cat).toLowerCase().includes(atpQ.toLowerCase()))));
+  view.sort((a,b)=>b.qoh-a.qoh);
+  const tQoh=view.reduce((s,r)=>s+r.qoh,0),tAtp=view.reduce((s,r)=>s+r.atp,0),tIn=view.reduce((s,r)=>s+r.intr,0);
+  let h='<div class="card"><p class="sub" style="margin-top:0">Depot stock \u2014 updated '+esc(_atpData.updated_at||'')+'. QOH = stock on hand, ATP = available to promise.</p>'
+    +'<div class="chips">'+depots.map(d=>'<button class="'+(d===atpDepot?'on':'')+'" onclick="atpSet(\'dep\',\''+esc(d)+'\')">'+esc(d)+'</button>').join('')+'</div>'
+    +'<input id="atpQ" placeholder="Search SKU / description" value="'+esc(atpQ)+'" oninput="atpSet(\'q\',this.value)" style="margin-top:8px">'
+    +'<div class="chips" style="margin-top:8px">'+cats.map(c=>'<button class="'+(c===atpCat?'on':'')+'" onclick="atpSet(\'cat\',\''+esc(c)+'\')">'+esc(c)+'</button>').join('')+'</div></div>';
+  h+='<div class="tiles"><div class="tile accent"><div class="n">'+view.length+'</div><div class="l">SKUs in stock</div></div><div class="tile"><div class="n">'+fmtK(tQoh)+'</div><div class="l">QOH</div></div><div class="tile"><div class="n">'+fmtK(tAtp)+'</div><div class="l">ATP</div></div><div class="tile"><div class="n">'+fmtK(tIn)+'</div><div class="l">In transit</div></div></div>';
+  const show=view.slice(0,300);
+  h+='<div class="card" style="padding:0;overflow:hidden"><div class="sgwrap"><table class="sgt"><tr><th class="l">SKU</th><th>QOH</th><th>ATP</th><th>Transit</th></tr>'
+    +show.map(r=>'<tr><td class="l">'+esc(r.desc||r.mat)+'<div class="quiet" style="font-size:11px">'+esc(r.cat)+'</div></td><td class="b">'+r.qoh+'</td><td style="color:'+(r.atp<=0?'#b91c1c':'inherit')+'">'+r.atp+'</td><td>'+r.intr+'</td></tr>').join('')
+    +'</table></div></div>';
+  if(view.length>300) h+='<p class="quiet" style="text-align:center">Showing top 300 of '+view.length+' \u2014 search to narrow.</p>';
+  body.innerHTML=h;
+  const qi=document.getElementById('atpQ'); if(qi&&atpQ){ qi.focus(); qi.setSelectionRange(qi.value.length,qi.value.length); }
+}
+function atpSet(k,v){ if(k==='dep'){atpDepot=v;} if(k==='cat'){atpCat=v;} if(k==='q'){atpQ=v;}
+  if(k==='q'){ clearTimeout(window._atpT); window._atpT=setTimeout(renderAtp,250); } else renderAtp(); }
+
+const MY_RS={'10C253':'Dhruva','101458':'Om','10C711':'Confiance','10C676':'Monolistic','134083':'Khemani'};
+let primeTab='mine', primeQ='', primeOpen='', _primeData=null;
+async function renderPrimary(){
+  const body=document.getElementById('primaryBody'); if(!body) return;
+  const key=localStorage.getItem('mwd_sgsa_key'); if(!key){ body.innerHTML=_lockCard('primary'); return; }
+  if(!_primeData){ body.innerHTML='<div class="card"><p class="quiet">Loading primary\u2026</p></div>';
+    try{ const r=await fetch('primary.enc?t='+Date.now(),{cache:'no-store'}); if(r.ok) _primeData=JSON.parse(await decryptEnc(await r.json(),key)); }catch(e){} }
+  if(!_primeData){ body.innerHTML='<div class="card"><p class="ttl">No primary yet</p><p class="sub">Forward the Primary Reports to faijan.labs (filename contains \u201cPrimary\u201d) \u2014 appears here within ~15 min.</p></div>'; return; }
+  const dates=_primeData.dates||[]; const fmtDay=s=>s.slice(6,8)+'/'+s.slice(4,6);
+  let h='<div class="card"><p class="sub" style="margin-top:0">Primary (sell-in) \u2014 updated '+esc(_primeData.updated_at||'')+'. Values in \u20b9 lakhs.</p>'
+    +'<div class="chips">'+[['mine','My RS'],['all','All RS'],['cat','Categories']].map(t=>'<button class="'+(primeTab===t[0]?'on':'')+'" onclick="primeSet(\'tab\',\''+t[0]+'\')">'+t[1]+'</button>').join('')+'</div></div>';
+  if(primeTab==='cat'){
+    const ct=_primeData.cat_totals||{};
+    h+='<div class="tiles">'+Object.keys(ct).map(k=>'<div class="tile"><div class="n">'+fmtL(ct[k].val)+'</div><div class="l">'+esc(k)+' \u00b7 \u20b9L</div></div>').join('')+'</div>';
+    h+=(_primeData.clusters||[]).map(c=>'<div class="card"><p class="ttl" style="margin:0 0 4px">'+esc(c.cluster)+'</p>'+Object.keys(c.cats).map(k=>'<p class="sub" style="margin:2px 0">'+esc(k)+': \u20b9'+fmtL(c.cats[k].val)+'L \u00b7 '+fmtK(c.cats[k].qty)+' cld</p>').join('')+'</div>').join('');
+    body.innerHTML=h; return;
+  }
+  let rows=_primeData.rows.slice();
+  if(primeTab==='mine') rows=rows.filter(r=>MY_RS[r.code]);
+  else { h+='<div class="card"><input id="primeQ" placeholder="Search distributor / town / cluster" value="'+esc(primeQ)+'" oninput="primeSet(\'q\',this.value)"></div>';
+    if(primeQ){ const q=primeQ.toLowerCase(); rows=rows.filter(r=>((r.name+' '+r.code+' '+r.town+' '+r.cl).toLowerCase().includes(q))); } }
+  rows.sort((a,b)=>b.tot-a.tot);
+  const capped = primeTab==='all' && !primeQ; if(capped) rows=rows.slice(0,100);
+  if(primeTab==='mine' && !rows.length){ h+='<div class="card"><p class="sub">None of your RS have primary in this report yet.</p></div>'; }
+  h+=rows.map(r=>{
+    const open=primeOpen===r.code;
+    const mine=MY_RS[r.code]?'<span style="background:#e5edff;color:#1d4ed8;font-size:10px;font-weight:700;padding:2px 6px;border-radius:5px;margin-right:5px">MINE</span>':'';
+    let det='';
+    if(open){ det='<div class="sgwrap" style="margin-top:8px"><table class="sgt"><tr><th class="l">Day</th><th>\u20b9L</th></tr>'+dates.map((d,i)=>r.d[i]?('<tr><td class="l">'+fmtDay(d)+'</td><td class="b">'+r.d[i].toFixed(2)+'</td></tr>'):'').join('')+'</table></div>'; }
+    return '<div class="card tap" onclick="primeSet(\'open\',\''+r.code+'\')"><div style="display:flex;justify-content:space-between;gap:8px"><div style="flex:1;min-width:0"><p class="ttl" style="margin:0">'+mine+esc(r.name)+'</p><p class="sub" style="margin:2px 0 0">'+esc(r.code)+' \u00b7 '+esc(r.town||r.cl)+'</p></div><div style="text-align:right"><p class="ttl" style="margin:0">\u20b9'+r.tot.toFixed(1)+'L</p><p class="quiet" style="margin:0;font-size:11px">MOC primary</p></div></div>'+det+'</div>';
+  }).join('');
+  if(capped) h+='<p class="quiet" style="text-align:center">Top 100 by primary \u2014 search for any distributor.</p>';
+  body.innerHTML=h;
+  const qi=document.getElementById('primeQ'); if(qi&&primeQ){ qi.focus(); qi.setSelectionRange(qi.value.length,qi.value.length); }
+}
+function primeSet(k,v){ if(k==='tab'){primeTab=v;primeOpen='';} if(k==='q'){primeQ=v;} if(k==='open'){primeOpen=(primeOpen===v?'':v);}
+  if(k==='q'){ clearTimeout(window._pqT); window._pqT=setTimeout(renderPrimary,250); } else renderPrimary(); }
 
 /* ---- PROSPECT form ---- */
 function formProspect(id){
@@ -1498,7 +1592,7 @@ function renderGuide(){
   // What's new
   h+=gSec('🆕 What\u2019s new (latest first)',
     b('25 Dec 2026')
-    +p('\u2022 QOC now tracks <b>S2B (Schedule to Bill)</b> instead of S2D.<br>\u2022 Fixed TA / MD-TA / Launch Packs that were showing 0 (parameter-name matching).<br>\u2022 Added RS <b>Monolistic</b> & <b>Khemani</b> \u2014 QOC now auto-adapts to any RS count.<br>\u2022 <b>KPIs moved into the KPI tab</b> (bottom bar, renamed from Targets) \u2014 use the <b>Keynote</b> chip; pictures load via <b>email \u2192 cloud</b> (reliable on every device) with <b>pinch-to-zoom</b>.<br>\u2022 New <b>Drives & rewards</b> tracker (More) \u2014 never forget a completed drive or an unclaimed reward; Home flags what needs attention.<br>\u2022 Added this <b>User guide</b>.')
+    +p('\u2022 New <b>Depot stock (ATP)</b> and <b>Primary (sell-in)</b> sections (More) \u2014 forwarded from Outlook to faijan.labs, built in the cloud, encrypted.<br>\u2022 QOC now tracks <b>S2B (Schedule to Bill)</b> instead of S2D.<br>\u2022 Fixed TA / MD-TA / Launch Packs that were showing 0 (parameter-name matching).<br>\u2022 Added RS <b>Monolistic</b> & <b>Khemani</b> \u2014 QOC now auto-adapts to any RS count.<br>\u2022 <b>KPIs moved into the KPI tab</b> (bottom bar, renamed from Targets) \u2014 use the <b>Keynote</b> chip; pictures load via <b>email \u2192 cloud</b> (reliable on every device) with <b>pinch-to-zoom</b>.<br>\u2022 New <b>Drives & rewards</b> tracker (More) \u2014 never forget a completed drive or an unclaimed reward; Home flags what needs attention.<br>\u2022 Added this <b>User guide</b>.')
     +b('24 Dec 2026')
     +p('\u2022 QOC <b>month-close archive</b> \u2014 closed months saved & viewable; new month on the board.<br>\u2022 QOC <b>per-RS carry-forward</b> \u2014 send only the RS you have; the rest keep their last value.<br>\u2022 QOC moved to the <b>Home</b> tab; SGSA = Secondary / MIS / History.')
     +b('23 Dec 2026')
@@ -1566,6 +1660,20 @@ function renderGuide(){
     +b('What the statuses mean')+p('\u2022 <b>Running</b> \u2014 still open (shows \u201cN d left\u201d when \u22647 days to the deadline).<br>\u2022 <b>Needs review</b> \u2014 the deadline passed and you haven\u2019t marked the result \u2192 tap <b>\u2713 Achieved</b> or <b>\u2717 Not achieved</b>.<br>\u2022 <b>Reward pending</b> \u2014 achieved but reward not yet received \u2192 tap <b>\uD83C\uDF81 Reward received</b> when you get it.<br>\u2022 <b>Done</b> \u2014 fully closed.')
     +b('Home reminder')+p('Home shows a <b>\u201cDrives need attention\u201d</b> banner whenever something is to review, a reward is pending, or a drive ends within 7 days \u2014 so a drive from months ago never slips through.'));
 
+  // Depot ATP
+  h+=gSec('📦 Depot stock (ATP)',
+    p('See what stock is in your depots (VABH / ABDH) each day, by SKU.')
+    +b('How it updates')+p('Forward the <b>DEPOTWISE ATP</b> report from Outlook to faijan.labs (filename has \u201cATP\u201d). The cloud reads it, keeps your depots, encrypts it \u2014 appears in the app within ~15 min.')
+    +b('Reading it')+p('Pick a depot, filter by category, or search a SKU. <b>QOH</b> = stock on hand, <b>ATP</b> = available to promise (ATP \u2264 0 shows red), <b>Transit</b> = in-transit coming in. The tiles total your selection.'));
+
+  // Primary
+  h+=gSec('🧾 Primary (sell-in)',
+    p('Daily primary (company \u2192 distributor) across the MOC, for every RS, plus category totals. Your own RS are tagged <b>MINE</b>.')
+    +b('How it updates')+p('Forward the <b>Primary Reports</b> from Outlook to faijan.labs (filename has \u201cPrimary\u201d). Built in the cloud, encrypted, in the app within ~15 min.')
+    +b('The three tabs')+p('\u2022 <b>My RS</b> \u2014 your distributors\u2019 daily primary + MOC total.<br>\u2022 <b>All RS</b> \u2014 search any distributor (top 100 by primary shown until you search); kept for comparing/tracking all RS.<br>\u2022 <b>Categories</b> \u2014 DETS / FNB / PP / HFD totals (\u20b9 lakhs + cases) overall and by cluster.')
+    +p('Tap any distributor to expand its <b>day-by-day</b> primary. Values are in \u20b9 lakhs.')
+    +p('<i>Note:</i> primary is distributor-level \u2014 there is no per-salesman (FF) or per-SKU split in this report. FF-wise will come later by mapping each RS to its FF from your secondary tracker.'));
+
   // Terms
   h+=gSec('📘 Key terms',
     p('<b>MOC</b> = Month of Closing (21st\u219220th), your sales month.<br>'
@@ -1573,7 +1681,8 @@ function renderGuide(){
     +'<b>PP</b> = Beauty/Personal (Hair, Skin, Oral, Talc, Lakme, Deo). <b>D+F+NUTS</b> = Detergents + Foods + Nutrition.<br>'
     +'<b>TA</b> = Total Assortment (SKUs with a sale > 0). <b>MD-TA</b> = TA for MD packs only.<br>'
     +'<b>S2B</b> = Schedule to Bill (replaced S2D = Schedule to Delivery). <b>ECO</b> = effective coverage.<br>'
-    +'<b>RS</b> = Redistribution Stockist (distributor).'));
+    +'<b>RS</b> = Redistribution Stockist (distributor).<br>'
+    +'<b>ATP</b> = Available To Promise (sellable depot stock). <b>QOH</b> = Quantity On Hand. <b>Primary</b> = company\u2192distributor sell-in (vs secondary = distributor\u2192retailer).'));
 
   // Stuck
   h+=gSec('🆘 If you\u2019re stuck',
