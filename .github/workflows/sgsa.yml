@@ -25,7 +25,7 @@ jobs:
           python-version: '3.11'
 
       - name: Install deps
-        run: pip install pandas pyxlsb openpyxl cryptography
+        run: pip install pandas pyxlsb openpyxl cryptography pymupdf Pillow
 
       - name: Build SGSA data
         env:
@@ -67,6 +67,14 @@ jobs:
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           DATA_KEY: ${{ secrets.DATA_KEY }}
         run: python scripts/update_coverage.py
+
+      - name: Build KPI pictures
+        continue-on-error: true
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          DATA_KEY: ${{ secrets.DATA_KEY }}
+        run: python scripts/update_kpi.py
 
       - name: Commit if changed
         run: |

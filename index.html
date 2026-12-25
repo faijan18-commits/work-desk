@@ -1332,18 +1332,28 @@ function qocMonthsBar(curMoc, archMonths, sel){
 }
 
 /* ===================== KPIs & KEYNOTE ===================== */
-function renderKpis(){
+let _kpiAll=[];
+async function renderKpis(){
   const body=document.getElementById('kpisBody'); if(!body) return;
-  const imgs=(DB.kpiImages||[]);
-  let h='<div class="card"><p class="sub" style="margin-top:0">Your KPI keynote pictures \u2014 stored privately (synced to your devices, encrypted, never on the public web). Tap any picture to view full-screen and zoom.</p>'
-    +'<div class="rowbtns"><button class="btn btn-primary" onclick="document.getElementById(\'kpiFile\').click()">\u2b06 Upload KPI picture</button></div>'
+  body.innerHTML='<div class="card"><p class="quiet">Loading KPIs\u2026</p></div>';
+  const key=localStorage.getItem('mwd_sgsa_key');
+  let cloud=[], locked=false;
+  try{ const r=await fetch('kpi.enc?t='+Date.now(),{cache:'no-store'});
+    if(r.ok){ const e=await r.json();
+      if(key){ try{ const d=JSON.parse(await decryptEnc(e,key)); cloud=(d.images||[]).map(im=>({name:im.name,data:im.data,src:'cloud'})); }catch(_){ locked=true; } }
+      else locked=true; } }catch(e){}
+  const manual=(DB.kpiImages||[]).map((im,i)=>({name:im.name,data:im.data,src:'manual',mi:i}));
+  _kpiAll=cloud.concat(manual);
+  let h='<div class="card"><p class="sub" style="margin-top:0">Your KPI keynote pictures. Best way to add or update: <b>email the keynote PDF(s) or images to faijan.labs with \u201cKPI\u201d in the subject</b> \u2014 they appear here on <b>all your devices</b> within ~15 min, encrypted. (Or upload one just on this phone.)</p>'
+    +'<div class="rowbtns"><button class="btn btn-line btn-sm" onclick="renderKpis()">\u21bb Refresh</button><button class="btn btn-line btn-sm" onclick="document.getElementById(\'kpiFile\').click()">\u2b06 Upload (this device)</button></div>'
     +'<input type="file" id="kpiFile" accept="image/*" multiple style="display:none" onchange="kpiUpload(event)"></div>';
-  if(!imgs.length){ h+='<div class="card"><p class="ttl">No KPI pictures yet</p><p class="sub">Tap \u201cUpload KPI picture\u201d and pick the keynote images (e.g. the 2027 FF and RS CDT slides).</p></div>'; }
-  else { h+='<div style="display:grid;grid-template-columns:1fr;gap:12px">'+imgs.map((im,i)=>
-      '<div class="card tap" style="padding:8px" onclick="kpiView('+i+')">'
+  if(locked && !_kpiAll.length){ h+='<div class="card"><p class="ttl">KPIs locked</p><p class="sub">Enter your data password (SGSA tab \u2192 unlock) to see your emailed KPI pictures.</p></div>'; }
+  else if(!_kpiAll.length){ h+='<div class="card"><p class="ttl">No KPI pictures yet</p><p class="sub">Email the 2027 keynote files (FF and RS CDT) to faijan.labs with \u201cKPI\u201d in the subject \u2014 they\u2019ll show here shortly. Or tap \u201cUpload (this device)\u201d for a quick local copy.</p></div>'; }
+  else { h+='<div style="display:grid;grid-template-columns:1fr;gap:12px">'+_kpiAll.map((im,idx)=>
+      '<div class="card tap" style="padding:8px" onclick="kpiView('+idx+')">'
       +'<img src="'+im.data+'" alt="'+esc(im.name||'KPI')+'" style="width:100%;border-radius:8px;display:block">'
-      +'<div style="display:flex;align-items:center;gap:6px;margin-top:6px"><span class="sub" style="flex:1;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(im.name||'KPI')+'</span>'
-      +'<button class="btn btn-line btn-sm" onclick="event.stopPropagation();kpiDelete('+i+')">Delete</button></div></div>'
+      +'<div style="display:flex;align-items:center;gap:6px;margin-top:6px"><span class="sub" style="flex:1;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(im.name||'KPI')+(im.src==='manual'?' \u00b7 this device':'')+'</span>'
+      +(im.src==='manual'?'<button class="btn btn-line btn-sm" onclick="event.stopPropagation();kpiDelete('+im.mi+')">Delete</button>':'')+'</div></div>'
     ).join('')+'</div>'; }
   body.innerHTML=h;
 }
@@ -1363,14 +1373,14 @@ function kpiUpload(ev){
   });
   ev.target.value='';
 }
-function kpiView(i){ const im=(DB.kpiImages||[])[i]; if(!im) return;
+function kpiView(i){ const im=_kpiAll[i]; if(!im) return;
   const el=document.getElementById('kpiOvImg'); el.src=im.data; el.style.maxWidth='100%';
   document.getElementById('kpiOvTitle').textContent=im.name||'KPI';
   document.getElementById('kpiOv').style.display='flex';
 }
 function kpiFit(){ const im=document.getElementById('kpiOvImg'); im.style.maxWidth = (im.style.maxWidth==='none'?'100%':'none'); document.getElementById('kpiOvScroll').scrollTo(0,0); }
 function kpiClose(){ document.getElementById('kpiOv').style.display='none'; }
-function kpiDelete(i){ if(!confirm('Delete this KPI picture?')) return; (DB.kpiImages||[]).splice(i,1); save(); renderKpis(); }
+function kpiDelete(mi){ if(!confirm('Delete this picture from this device?')) return; (DB.kpiImages||[]).splice(mi,1); save(); renderKpis(); }
 
 /* ===================== USER GUIDE ===================== */
 const GUIDE_UPDATED='25 Dec 2026';
@@ -1388,7 +1398,7 @@ function renderGuide(){
   // What's new
   h+=gSec('🆕 What\u2019s new (latest first)',
     b('25 Dec 2026')
-    +p('\u2022 QOC now tracks <b>S2B (Schedule to Bill)</b> instead of S2D.<br>\u2022 Fixed TA / MD-TA / Launch Packs that were showing 0 (parameter-name matching).<br>\u2022 Added RS <b>Monolistic</b> & <b>Khemani</b> \u2014 QOC now auto-adapts to any RS count.<br>\u2022 New <b>KPIs & keynote</b> section (reference pictures).<br>\u2022 Added this <b>User guide</b>.')
+    +p('\u2022 QOC now tracks <b>S2B (Schedule to Bill)</b> instead of S2D.<br>\u2022 Fixed TA / MD-TA / Launch Packs that were showing 0 (parameter-name matching).<br>\u2022 Added RS <b>Monolistic</b> & <b>Khemani</b> \u2014 QOC now auto-adapts to any RS count.<br>\u2022 New <b>KPIs & keynote</b> section \u2014 pictures now load via <b>email \u2192 cloud</b> (reliable on every device).<br>\u2022 Added this <b>User guide</b>.')
     +b('24 Dec 2026')
     +p('\u2022 QOC <b>month-close archive</b> \u2014 closed months saved & viewable; new month on the board.<br>\u2022 QOC <b>per-RS carry-forward</b> \u2014 send only the RS you have; the rest keep their last value.<br>\u2022 QOC moved to the <b>Home</b> tab; SGSA = Secondary / MIS / History.')
     +b('23 Dec 2026')
@@ -1445,7 +1455,7 @@ function renderGuide(){
     b('🏪 Outlets & Coverage')+p('Outlet lookup & sales trend; salesman & beat coverage, gaps and territory trends.')
     +b('📈 History & performance')+p('The same history as the SGSA tab \u2014 employee & RS, MOC by MOC, with roll-ups.')
     +b('🔔 Alerts + Telegram')+p('Secondary-target changes after finalize, and other notifications. When data updates in the cloud, you also get an <b>instant Telegram ping</b> from your bot.')
-    +b('📑 KPIs & keynote')+p('Your KPI reference pictures \u2014 upload, view full-screen, zoom. Stored encrypted, synced, off the public web.')
+    +b('📑 KPIs & keynote')+p('Your KPI reference pictures, full-screen & zoom. <b>To add/update:</b> email the keynote PDF(s) or images to faijan.labs with \u201cKPI\u201d in the subject \u2014 the cloud encrypts them and they show on all devices in ~15 min. (You can also upload one just on this phone.) Stored encrypted, off the public web.')
     +b('⬇ Backup / Restore')+p('Save all app data to a file, restore on a new phone.')
     +b('⚙ Settings & Cloud sync')+p('Your name/territory, and the sync URL + secret that keep phone & laptop in step.'));
 
