@@ -263,6 +263,10 @@
       <p class="ttl">📑 KPIs & keynote</p>
       <p class="sub">2027 KPI scorecards and reference pictures. Tap to view full-screen & zoom.</p>
     </div>
+    <div class="card tap" onclick="go('guide')">
+      <p class="ttl">📖 User guide</p>
+      <p class="sub">What each part of the app does and the logic behind it. Updated with every change — read this if you're ever stuck.</p>
+    </div>
     <div class="card tap" onclick="go('alerts')">
       <p class="ttl">🔔 Alerts</p>
       <p class="sub">Secondary-target changes after finalize, and other notifications.</p>
@@ -328,6 +332,12 @@
   <section class="view" id="v-kpis">
     <h2 class="sec">KPIs & keynote</h2>
     <div id="kpisBody"></div>
+  </section>
+
+  <!-- USER GUIDE -->
+  <section class="view" id="v-guide">
+    <h2 class="sec">User guide</h2>
+    <div id="guideBody"></div>
   </section>
 </main>
 
@@ -410,7 +420,7 @@ function go(v){
   cur=v; bulkNote='';
   document.querySelectorAll('.view').forEach(s=>s.classList.toggle('active', s.id==='v-'+v));
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on', b.dataset.view===v));
-  document.getElementById('fab').style.display = (v==='home'||v==='more'||v==='sgsa'||v==='outlets'||v==='alerts'||v==='history'||v==='kpis') ? 'none':'flex';
+  document.getElementById('fab').style.display = (v==='home'||v==='more'||v==='sgsa'||v==='outlets'||v==='alerts'||v==='history'||v==='kpis'||v==='guide') ? 'none':'flex';
   window.scrollTo(0,0);
   render();
 }
@@ -555,7 +565,8 @@ function renderScorecard(b){
   const cfg=SCORECARDS[b], sc=getScores(b), comp=computeBoard(b);
   const pct = Math.round(comp.total/5*100);
   const hasVar = cfg.params.some(p=>p.variant);
-  let h='<button class="btn btn-line btn-block" style="margin-bottom:11px" onclick="openSlabs()">📋 All score slabs (reference)</button>';
+  let h='<button class="btn btn-line btn-block" style="margin-bottom:8px" onclick="openSlabs()">📋 All score slabs (reference)</button>';
+  h+='<button class="btn btn-line btn-block" style="margin-bottom:11px" onclick="go(\'kpis\')">📑 2027 KPI keynote (reference pictures)</button>';
   h+=`<div class="card" style="background:linear-gradient(135deg,var(--blue),var(--blue-d));border:none;color:#fff">
     <div class="row"><div><p class="ttl" style="color:#fff">${b} score</p>
       <p class="sub" style="color:rgba(255,255,255,.85)">${cfg.context}</p></div>
@@ -932,6 +943,7 @@ function render(){
   else if(cur==='outlets') renderOutlets();
   else if(cur==='alerts') renderAlerts();
   else if(cur==='kpis') renderKpis();
+  else if(cur==='guide') renderGuide();
   else if(cur==='history'){ histTargetId='historyBody'; renderHistory(); }
 }
 
@@ -1359,6 +1371,102 @@ function kpiView(i){ const im=(DB.kpiImages||[])[i]; if(!im) return;
 function kpiFit(){ const im=document.getElementById('kpiOvImg'); im.style.maxWidth = (im.style.maxWidth==='none'?'100%':'none'); document.getElementById('kpiOvScroll').scrollTo(0,0); }
 function kpiClose(){ document.getElementById('kpiOv').style.display='none'; }
 function kpiDelete(i){ if(!confirm('Delete this KPI picture?')) return; (DB.kpiImages||[]).splice(i,1); save(); renderKpis(); }
+
+/* ===================== USER GUIDE ===================== */
+const GUIDE_UPDATED='25 Dec 2026';
+function gSec(title, inner, open){
+  return '<details '+(open?'open':'')+' style="margin-bottom:10px"><summary style="cursor:pointer;list-style:none;padding:13px 14px;background:#fff;border:1px solid var(--line);border-radius:12px;font-weight:700;font-size:14.5px;color:var(--ink,#1a2340)">'+title+'</summary><div class="card" style="margin-top:6px">'+inner+'</div></details>';
+}
+function renderGuide(){
+  const body=document.getElementById('guideBody'); if(!body) return;
+  const p=(t)=>'<p class="sub" style="margin:0 0 9px">'+t+'</p>';
+  const b=(t)=>'<p class="ttl" style="margin:10px 0 4px">'+t+'</p>';
+  let h='<div class="card" style="background:linear-gradient(135deg,var(--blue),var(--blue-d));border:none;color:#fff">'
+    +'<p class="ttl" style="color:#fff">📖 My Work Desk — User guide</p>'
+    +'<p class="sub" style="color:rgba(255,255,255,.85);margin-bottom:0">Updated '+GUIDE_UPDATED+'. What each part does and the logic behind it. Tap a section to open it.</p></div>';
+
+  // What's new
+  h+=gSec('🆕 What\u2019s new (latest first)',
+    b('25 Dec 2026')
+    +p('\u2022 QOC now tracks <b>S2B (Schedule to Bill)</b> instead of S2D.<br>\u2022 Fixed TA / MD-TA / Launch Packs that were showing 0 (parameter-name matching).<br>\u2022 Added RS <b>Monolistic</b> & <b>Khemani</b> \u2014 QOC now auto-adapts to any RS count.<br>\u2022 New <b>KPIs & keynote</b> section (reference pictures).<br>\u2022 Added this <b>User guide</b>.')
+    +b('24 Dec 2026')
+    +p('\u2022 QOC <b>month-close archive</b> \u2014 closed months saved & viewable; new month on the board.<br>\u2022 QOC <b>per-RS carry-forward</b> \u2014 send only the RS you have; the rest keep their last value.<br>\u2022 QOC moved to the <b>Home</b> tab; SGSA = Secondary / MIS / History.')
+    +b('23 Dec 2026')
+    +p('\u2022 QOC <b>newest-update-wins</b> (email vs manual) + Latest/Emailed/Manual switch.<br>\u2022 <b>Telegram instant alerts</b> wired up.<br>\u2022 Fixed data-saving and the cloud update pipeline.'), true);
+
+  // Big picture
+  h+=gSec('🔐 How it all works (data & security)',
+    p('Your app lives on a <b>public web address</b>, so <b>all your sales data is encrypted</b> with your password. Nobody can read it without that password.')
+    +b('The flow')
+    +p('1. You email your reports (QOC, Secondary, MIS) to <b>faijan.labs</b>.<br>2. A cloud robot (runs every ~15 min, and instantly on a new mail) reads them, does the maths, and <b>encrypts</b> the result.<br>3. The app downloads the encrypted file and unlocks it with your password on your phone.')
+    +b('Cloud sync')
+    +p('Your prospects, to-do, targets, scores and KPI pictures sync across your phone & laptop through your private sync script \u2014 also encrypted.'));
+
+  // Home
+  h+=gSec('🏠 Home',
+    p('Your daily snapshot: WPG / PRP / incentive summary, prospects due, and <b>QOC Dashboard (Part A)</b> right at the top.')
+    +p('The QOC card shows Sales tiles per RS + All-RS, then the full tables. See the <b>QOC</b> section below for the full logic.'));
+
+  // Targets
+  h+=gSec('🎯 Targets (PRP / QPB / WPG)',
+    p('Your scorecards. Pick <b>PRP</b>, <b>QPB</b> or <b>WPG</b> at the top. Each shows its parameters, weightage and your score out of 5.')
+    +p('\u2022 <b>📋 All score slabs</b> \u2014 the full slab reference.<br>\u2022 <b>📑 2027 KPI keynote</b> \u2014 opens the official KPI pictures (the KPIs these scorecards are built on).')
+    +p('<i>Coming next:</i> live achievement tracking for you & your RS, mapped to the right 2027 KPI table per person/RS.'));
+
+  // SGSA
+  h+=gSec('📊 SGSA tab (Secondary / MIS / History)',
+    b('Secondary')+p('Your secondary sales tracker by employee & RS (PP vs D+F+NUTS, DC vs OFM), from your Secondary Tracker email.')
+    +b('MIS')+p('Daily MIS execution \u2014 ECO, TA, S2D N+1, MD-TA, ME Seatfill, UBC per employee, tap + for RS-wise.')
+    +b('History')+p('Every employee & RS, month by month (MOC), with quarter (MQ/JQ/SQ/DQ) and yearly roll-ups. \u201cBy person\u201d expands each one with the + icon.'));
+
+  // QOC detailed
+  h+=gSec('🧮 QOC (Part A) — full logic',
+    b('Two ways to feed it')
+    +p('\u2022 <b>Email</b> the 6+ LeverEDGE QOC files to faijan.labs (preferred) \u2014 the cloud builds it.<br>\u2022 <b>Manual upload</b> from the phone (QOC card \u2192 Upload QOC files).')
+    +b('Which one shows (newest-wins)')
+    +p('The app shows whichever is <b>most recent</b>. Use the <b>Latest / Emailed / Manual</b> switch on the card to force a source.')
+    +b('Per-RS carry-forward')
+    +p('Send only the RS you have ready \u2014 the others <b>keep their last value</b>. A \u201c\u231b Carried forward\u201d line shows which RS weren\u2019t in the latest update, so a partial update never hides a missing RS.')
+    +b('MOC month rule')
+    +p('Your month runs 21st\u219220th. The app flips to the new month on the <b>23rd</b>. On flip it <b>archives the closed month</b> (viewable via the month buttons on the QOC card) and starts the new month fresh \u2014 no mixing across months.')
+    +b('RS auto-adapt')
+    +p('Add or drop an RS anytime \u2014 the app follows whatever RS are in your files. Known RS (Dhruva, Om, Confiance, Monolistic, Khemani) show by name; a brand-new RS shows by its code until named.')
+    +b('Metrics & splits')
+    +p('Metrics: Sales, Sales-MD, TA, MD-TA, Launch Packs, ECO, <b>S2B (Schedule to Bill)</b>. Each RS = <b>PP + D+F+NUTS</b> summed (ECO & S2B counted once per RS).'));
+
+  // Prospects / Team / Todo
+  h+=gSec('👥 Prospects · Team · To-Do',
+    b('Prospects')+p('Your RS prospect pipeline \u2014 status, next visit, follow-ups. Home flags the ones due.')
+    +b('Team')+p('Your field team\u2019s performance view.')
+    +b('To-Do')+p('Your task list, synced across devices.'));
+
+  // More
+  h+=gSec('⋯ More tab',
+    b('🏪 Outlets & Coverage')+p('Outlet lookup & sales trend; salesman & beat coverage, gaps and territory trends.')
+    +b('📈 History & performance')+p('The same history as the SGSA tab \u2014 employee & RS, MOC by MOC, with roll-ups.')
+    +b('🔔 Alerts + Telegram')+p('Secondary-target changes after finalize, and other notifications. When data updates in the cloud, you also get an <b>instant Telegram ping</b> from your bot.')
+    +b('📑 KPIs & keynote')+p('Your KPI reference pictures \u2014 upload, view full-screen, zoom. Stored encrypted, synced, off the public web.')
+    +b('⬇ Backup / Restore')+p('Save all app data to a file, restore on a new phone.')
+    +b('⚙ Settings & Cloud sync')+p('Your name/territory, and the sync URL + secret that keep phone & laptop in step.'));
+
+  // Terms
+  h+=gSec('📘 Key terms',
+    p('<b>MOC</b> = Month of Closing (21st\u219220th), your sales month.<br>'
+    +'<b>QOC</b> = the LeverEDGE TSO QOC+ report (Part A of your daily report).<br>'
+    +'<b>PP</b> = Beauty/Personal (Hair, Skin, Oral, Talc, Lakme, Deo). <b>D+F+NUTS</b> = Detergents + Foods + Nutrition.<br>'
+    +'<b>TA</b> = Total Assortment (SKUs with a sale > 0). <b>MD-TA</b> = TA for MD packs only.<br>'
+    +'<b>S2B</b> = Schedule to Bill (replaced S2D = Schedule to Delivery). <b>ECO</b> = effective coverage.<br>'
+    +'<b>RS</b> = Redistribution Stockist (distributor).'));
+
+  // Stuck
+  h+=gSec('🆘 If you\u2019re stuck',
+    p('\u2022 <b>Data looks old / not updating?</b> Fully close and reopen the app (it refreshes on reopen). Check your report actually reached faijan.labs.<br>'
+    +'\u2022 <b>\u201cCould not unlock\u201d?</b> The data password doesn\u2019t match \u2014 re-enter it (Change password on the card).<br>'
+    +'\u2022 <b>A number looks wrong?</b> Check the <b>Carried forward</b> line and the <b>Latest/Emailed/Manual</b> switch on QOC.<br>'
+    +'\u2022 Still stuck? Tell me what you see and I\u2019ll fix it.'));
+
+  body.innerHTML=h;
+}
 function renderQocData(d, info){
   info=info||{};
   const sales=(d.blocks||[]).find(b=>b.key==='sales');
