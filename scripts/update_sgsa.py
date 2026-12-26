@@ -155,8 +155,20 @@ def main():
         print("No change in SGSA data — skipping."); return
 
     order = sorted(bymoc.keys(), key=lambda L: tuple(bymoc[L]["ym"]), reverse=True)  # newest first
-    moclist = [{"code": L, "label": L + (" (final)" if i > 0 else ""), "ym": bymoc[L]["ym"]}
-               for i, L in enumerate(order)]
+    # Month rollover: if the newest MOC file is the FINAL report, that MOC is closed.
+    # Show it as "(final)" and put the NEXT calendar month on top as the (pending) current.
+    newest_final = bool(re.search(r"final", bymoc[order[0]]["source_file"] or "", re.I))
+    if newest_final:
+        ny, nm = bymoc[order[0]]["ym"]
+        ny, nm = (ny + 1, 1) if nm == 12 else (ny, nm + 1)
+        cur = datetime.date(ny, nm, 1).strftime("%b %Y")
+        bymoc[cur] = {"mail_date": "", "source_file": "", "moc": cur,
+                      "ym": [ny, nm], "pending": True, "tables": {}}
+        moclist = [{"code": cur, "label": cur, "ym": [ny, nm], "pending": True}]
+        moclist += [{"code": L, "label": L + " (final)", "ym": bymoc[L]["ym"]} for L in order]
+    else:
+        moclist = [{"code": L, "label": L + (" (final)" if i > 0 else ""), "ym": bymoc[L]["ym"]}
+                   for i, L in enumerate(order)]
     payload = {"updated_at": datetime.datetime.now(ist).strftime("%d %b %Y, %I:%M %p IST"),
                "moclist": moclist, "bymoc": bymoc}
     enc = encrypt(json.dumps(payload, ensure_ascii=False), os.environ["DATA_KEY"])
