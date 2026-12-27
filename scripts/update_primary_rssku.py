@@ -139,37 +139,65 @@ def build(xbytes):
         rn=cstr(vals[RS_N])
         if rc and rn: rsname.setdefault(rc, rn)
         a=agg[(rc,bp)]; a[0]+=fnum(vals[VAL]); a[1]+=fnum(vals[QTY])
-    # reshape -> per RS, sorted
-    byrs=defaultdict(list)
-    for (rc,bp),(v,q) in agg.items():
-        if abs(v)<0.005 and abs(q)<0.5: continue
-        byrs[rc].append([bp, round(v,2), round(q,1)])
-    rs=[]
-    for rc,skus in byrs.items():
-        skus.sort(key=lambda x:-x[1])
-        tot=round(sum(s[1] for s in skus),2)
-        rs.append({"c":rc,"n":rsname.get(rc,""),"t":tot,"sk":skus})
-    rs.sort(key=lambda x:-x["t"])
-    return rs
+    return agg, rsname
+
+def decrypt(env, password):
+    d=lambda s: base64.b64decode(s)
+    key=PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=d(env["salt"]),
+                   iterations=env.get("iter",150000)).derive(password.encode())
+    return AESGCM(key).decrypt(d(env["iv"]), d(env["ct"]), None).decode()
+
+def load_prev_totals(key):
+    """Previous distinct snapshot's per-(rs,sku) TOTAL value, for delta. -> (dict, prev_updated)."""
+    if not os.path.exists(ENC_PATH): return {}, ""
+    try:
+        env=json.load(open(ENC_PATH)); obj=json.loads(decrypt(env, key))
+        prev={}
+        for r in obj.get("rs",[]):
+            rc=r.get("c","")
+            for sx in r.get("sk",[]):            # sk = [bp, total_val, total_qty, (delta_val)]
+                prev[(rc, sx[0])]=sx[1]
+        return prev, obj.get("updated_at","")
+    except Exception as e:
+        print("prev-snapshot load failed (delta will be blank):", e); return {}, ""
 
 def main():
     key=os.environ.get("DATA_KEY","")
     xb,mdate=fetch_primary_xlsb()
     if not xb: print("No Primary mail found."); return
-    rs=build(xb)
-    if not rs: print("Primary RSxSKU parsed but empty."); return
-    ist=datetime.timezone(datetime.timedelta(hours=5,minutes=30))
-    payload={"updated_at":datetime.datetime.now(ist).strftime("%d %b %Y, %I:%M %p IST"),
-             "mail_date":mdate, "rs":rs}
-    txt=json.dumps(payload, ensure_ascii=False, separators=(",",":"))
-    core=json.dumps([[r["c"],r["t"],len(r["sk"])] for r in rs], separators=(",",":"))
+    agg,rsname=build(xb)
+    if not agg: print("Primary RSxSKU parsed but empty."); return
+    # change detection on the cumulative totals
+    core=json.dumps(sorted([f"{rc}|{bp}|{round(v,2)}" for (rc,bp),(v,q) in agg.items()
+                            if abs(v)>=0.005 or abs(q)>=0.5]), separators=(",",":"))
     data_hash=hashlib.sha256(core.encode()).hexdigest()
     old=open(HASH_PATH).read().strip() if os.path.exists(HASH_PATH) else ""
     if data_hash==old:
-        print(f"No change in Primary RSxSKU ({len(rs)} RS) — skipping."); return
+        print("No change in Primary RSxSKU — skipping."); return
+    # delta = this snapshot's total minus the previous distinct snapshot (= "bought in last update")
+    prev, prev_upd = load_prev_totals(key)
+    byrs=defaultdict(list)
+    for (rc,bp),(v,q) in agg.items():
+        if abs(v)<0.005 and abs(q)<0.5: continue
+        entry=[bp, round(v,2), round(q,1)]
+        if prev:                                   # only when we have a previous snapshot to diff
+            dval=round(v-prev.get((rc,bp),0.0),2)
+            if abs(dval)>=0.005: entry.append(dval)   # 4th = last-update delta value (omitted when 0)
+        byrs[rc].append(entry)
+    rs=[]
+    for rc,skus in byrs.items():
+        skus.sort(key=lambda x:-x[1])
+        tot=round(sum(s[1] for s in skus),2)
+        dtot=round(sum((s[3] if len(s)>3 else 0.0) for s in skus),2)
+        rs.append({"c":rc,"n":rsname.get(rc,""),"t":tot,"d":dtot,"sk":skus})
+    rs.sort(key=lambda x:-x["t"])
+    ist=datetime.timezone(datetime.timedelta(hours=5,minutes=30))
+    payload={"updated_at":datetime.datetime.now(ist).strftime("%d %b %Y, %I:%M %p IST"),
+             "mail_date":mdate, "prev_updated":prev_upd, "has_delta":bool(prev), "rs":rs}
+    txt=json.dumps(payload, ensure_ascii=False, separators=(",",":"))
     open(ENC_PATH,"w").write(json.dumps(encrypt(txt,key)))
     open(HASH_PATH,"w").write(data_hash)
     nsku=sum(len(r["sk"]) for r in rs)
-    print(f"Updated Primary RSxSKU — {len(rs)} RS, {nsku} RS\u00d7SKU rows ({len(txt)/1e6:.2f} MB json)")
+    print(f"Updated Primary RSxSKU — {len(rs)} RS, {nsku} rows, delta_vs={prev_upd or 'none(baseline)'} ({len(txt)/1e6:.2f} MB)")
 
 if __name__=="__main__": main()
