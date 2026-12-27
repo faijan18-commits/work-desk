@@ -1131,7 +1131,7 @@ async function renderAtp(){
   const depots=(_atpData.depots||[]).slice().sort((a,b)=>(({VABH:0,ABDH:1}[a])??9)-(({VABH:0,ABDH:1}[b])??9)); if(!atpDepot||!depots.includes(atpDepot)) atpDepot=depots[0]||'';
   const all=_atpData.rows.filter(r=>r.dep===atpDepot);
   const cats=['All',...Array.from(new Set(all.map(r=>r.pc).filter(Boolean)))];
-  let h='<div class="card"><p class="sub" style="margin-top:0">Depot stock \u2014 updated '+esc(_atpData.updated_at||'')+'. ATP = available to order; Transit = on the way in.</p>'
+  let h='<div class="card"><p class="sub" style="margin-top:0">Updated '+esc(_atpData.updated_at||'')+'</p>'
     +'<div class="chips">'+depots.map(d=>'<button class="'+(d===atpDepot?'on':'')+'" onclick="atpSet(\'dep\',\''+esc(d)+'\')">'+esc(d)+'</button>').join('')+'</div>'
     +'<input id="atpQ" placeholder="Search SKU / code / description" value="'+esc(atpQ)+'" oninput="atpSet(\'q\',this.value)" style="margin-top:8px">'
     +'<div class="chips" style="margin-top:8px">'+cats.map(c=>'<button class="'+(c===atpCat?'on':'')+'" onclick="atpSet(\'cat\',\''+esc(c)+'\')">'+esc(c)+'</button>').join('')+'</div></div>';
