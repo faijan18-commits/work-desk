@@ -49,9 +49,20 @@ function _syncFile(){
   if (it.hasNext()) return it.next();
   return DriveApp.createFile(SYNC_FILE, '{}', 'application/json');
 }
+function _pingGitHub(){
+  var token = _props().getProperty('GH_TOKEN');
+  if(!token) return { ok:false, error:'no token' };
+  var res = UrlFetchApp.fetch('https://api.github.com/repos/'+GITHUB_REPO+'/dispatches', {
+    method:'post', contentType:'application/json', muteHttpExceptions:true,
+    headers:{ Authorization:'Bearer '+token, Accept:'application/vnd.github+json', 'X-GitHub-Api-Version':'2022-11-28' },
+    payload: JSON.stringify({ event_type:'sgsa' })
+  });
+  return { ok: res.getResponseCode()===204, status: res.getResponseCode() };
+}
 function doGet(e){
   var secret = _props().getProperty('SYNC_SECRET');
   if (secret && (!e.parameter || e.parameter.k !== secret)) return _json({ error:'unauthorized' });
+  if (e.parameter && e.parameter.ping) return _json(_pingGitHub());   // Force cloud refresh from the app
   var f = _syncFile();
   return _json({ ok:true, data:f.getBlob().getDataAsString(), ts:f.getLastUpdated().getTime() });
 }
