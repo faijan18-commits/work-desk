@@ -263,7 +263,7 @@
     <div class="card">
       <p class="ttl">🔄 Force cloud refresh</p>
       <p class="sub" style="margin-top:0">Rebuild from the latest mails (ATP, Primary, Secondary, MIS, KPI) and pull the freshest data in now — don’t wait for the timer.</p>
-      <div class="rowbtns"><button class="btn btn-primary btn-block" onclick="forceCloudRefresh()">🔄 Refresh now</button></div>
+      <div class="rowbtns"><button id="refreshBtn" class="btn btn-primary btn-block" onclick="forceCloudRefresh()">🔄 Refresh now</button></div>
       <p class="mut" id="refreshStat" style="margin-top:8px"></p>
     </div>
     <h2 class="sec">Field data</h2>
@@ -1630,7 +1630,7 @@ function renderGuide(){
   // What's new
   h+=gSec('🆕 What\u2019s new (latest first)',
     b('27 Dec 2026')
-    +p('\u2022 <b>Month roll-over fixed</b> \u2014 once a month\u2019s FINAL secondary tracker arrives, that month moves to the <b>(final)</b> chip and the <b>new month becomes current</b> (shows a \u201cnot started yet\u201d note until its first tracker lands). Applies to Secondary & MIS.<br>\u2022 <b>History now rebuilds in the cloud</b> every run \u2014 a month shows up in History (by month & by person) as soon as its final tracker is in. Dec 2026 now included.<br>\u2022 Depot ATP: search keyboard no longer flips back to letters while typing numbers; table now fits the screen (no sideways scroll) and shows the material code.<br>\u2022 New <b>Force cloud refresh</b> button (More \u2192 Live data) \u2014 rebuilds from the latest mails and pulls fresh data on demand.<br>\u2022 ATP tab tidied: updated time now sits beside the depot buttons, and SKUs / ATP / Transit are three small boxes on one line.')
+    +p('\u2022 <b>Month roll-over fixed</b> \u2014 once a month\u2019s FINAL secondary tracker arrives, that month moves to the <b>(final)</b> chip and the <b>new month becomes current</b> (shows a \u201cnot started yet\u201d note until its first tracker lands). Applies to Secondary & MIS.<br>\u2022 <b>History now rebuilds in the cloud</b> every run \u2014 a month shows up in History (by month & by person) as soon as its final tracker is in. Dec 2026 now included.<br>\u2022 Depot ATP: search keyboard no longer flips back to letters while typing numbers; table now fits the screen (no sideways scroll) and shows the material code.<br>\u2022 New <b>Force cloud refresh</b> button (More \u2192 Live data) \u2014 one tap rebuilds from the latest mails, waits for the cloud (shows \u201cBuilding\u2026\u201d), then auto-pulls the fresh data. No need to tap twice.<br>\u2022 ATP tab tidied: updated time now sits beside the depot buttons, and SKUs / ATP / Transit are three small boxes on one line.')
     +b('26 Dec 2026')
     +p('\u2022 <b>Depot stock (ATP)</b> simplified \u2014 table now shows just <b>ATP</b> (what\u2019s available to order) and <b>Transit</b>; sorted by highest ATP. Depot picker shows <b>VABH first, then ABDH</b>, and each row now shows its <b>material code</b> (to tell apart the same pack under two codes).<br>\u2022 Cloud build now <b>auto-retries the save</b> so overlapping builds no longer send GitHub \u201cfailed\u201d emails.')
     +b('25 Dec 2026')
@@ -2032,19 +2032,34 @@ function covOutletCard(o){
 }
 
 /* ---------- Cloud sync (phone <-> laptop, via faijan.labs Apps Script) ---------- */
+async function _encTag(fn){
+  try{ const r=await fetch(fn+'?h='+Date.now(),{method:'HEAD',cache:'no-store'}); return r.headers.get('etag')||r.headers.get('last-modified')||''; }catch(e){ return ''; }
+}
+function _dropDataCache(){ _atpData=null; _primeData=null; _kpiAll=[]; try{ window.__HIST=null; }catch(e){} }
 async function forceCloudRefresh(){
-  var st=document.getElementById('refreshStat'); var set=function(m){ if(st) st.textContent=m; };
+  var set=function(m){ var e=document.getElementById('refreshStat'); if(e) e.textContent=m; };
+  var btn=function(label,dis){ var b=document.getElementById('refreshBtn'); if(b){ b.textContent=label; b.disabled=!!dis; } };
+  var files=['atp.enc','primary.enc','sgsa.enc','mis.enc'];
+  btn('\u23f3 Working\u2026',true);
+  var base={}; for(const fl of files){ base[fl]=await _encTag(fl); }
   var cfg=syncCfg();
-  if(cfg.url){
-    set('Requesting cloud rebuild\u2026');
-    try{
-      var u=cfg.url+(cfg.url.indexOf('?')<0?'?':'&')+'ping=1'+(cfg.sec?'&k='+encodeURIComponent(cfg.sec):'');
-      await fetch(u,{method:'GET',mode:'no-cors',cache:'no-store'});
-      set('\u2705 Rebuild requested \u2014 fresh data lands in ~1\u20132 min. Pulling current data now\u2026');
-    }catch(e){ set('Could not reach the cloud trigger \u2014 pulling current data\u2026'); }
-  } else { set('No sync URL saved \u2014 pulling current data (set Sync URL below for one-tap rebuilds).'); }
-  _atpData=null; _primeData=null; _kpiAll=[]; try{ window.__HIST=null; }catch(e){}
-  setTimeout(function(){ set('Done \u2014 current data pulled. If a rebuild was requested, wait 1\u20132 min then tap Refresh again for the newest numbers.'); if(typeof render==='function') render(); }, 1200);
+  if(!cfg.url){
+    _dropDataCache(); if(typeof render==='function') render(); btn('\ud83d\udd04 Refresh now',false);
+    set('No sync URL saved \u2014 pulled current data only. Add your Sync URL below for one-tap rebuilds.'); return;
+  }
+  set('Requesting cloud rebuild\u2026');
+  try{ var u=cfg.url+(cfg.url.indexOf('?')<0?'?':'&')+'ping=1'+(cfg.sec?'&k='+encodeURIComponent(cfg.sec):''); await fetch(u,{method:'GET',mode:'no-cors',cache:'no-store'}); }catch(e){}
+  var waited=0, step=12000, max=180000, done=false;
+  btn('\u23f3 Building\u2026',true); set('Rebuild requested \u2014 fetching fresh data (about 1\u20132 min)\u2026');
+  while(waited<max){
+    await new Promise(function(r){ setTimeout(r,step); }); waited+=step;
+    btn('\u23f3 Building\u2026 '+Math.round(waited/1000)+'s',true);
+    for(const fl of files){ var t=await _encTag(fl); if(t && base[fl] && t!==base[fl]){ done=true; break; } }
+    if(done) break;
+  }
+  _dropDataCache(); if(typeof render==='function') render(); btn('\ud83d\udd04 Refresh now',false);
+  if(done) set('\u2705 Updated with the latest cloud data \u2014 open any tab to see it.');
+  else set('Pulled current data. The rebuild may still be finishing, or there was no new mail \u2014 tap Refresh again in a minute if the numbers still look old.');
 }
 function syncCfg(){ return { url:localStorage.getItem('mwd_sync_url')||'', sec:localStorage.getItem('mwd_sync_secret')||'' }; }
 function _syncAutoSave(){ var u=document.getElementById('syncUrl'), s=document.getElementById('syncSecret'); if(u&&u.value.trim()) localStorage.setItem('mwd_sync_url',u.value.trim()); if(s) localStorage.setItem('mwd_sync_secret',s.value.trim()); }
