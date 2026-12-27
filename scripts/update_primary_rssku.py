@@ -191,9 +191,10 @@ def main():
         dtot=round(sum((s[3] if len(s)>3 else 0.0) for s in skus),2)
         rs.append({"c":rc,"n":rsname.get(rc,""),"t":tot,"d":dtot,"sk":skus})
     rs.sort(key=lambda x:-x["t"])
+    any_delta=any(len(sx)>3 for r in rs for sx in r["sk"])   # true only when something actually changed
     ist=datetime.timezone(datetime.timedelta(hours=5,minutes=30))
     payload={"updated_at":datetime.datetime.now(ist).strftime("%d %b %Y, %I:%M %p IST"),
-             "mail_date":mdate, "prev_updated":prev_upd, "has_delta":bool(prev), "rs":rs}
+             "mail_date":mdate, "prev_updated":prev_upd, "has_delta":any_delta, "rs":rs}
     txt=json.dumps(payload, ensure_ascii=False, separators=(",",":"))
     open(ENC_PATH,"w").write(json.dumps(encrypt(txt,key)))
     open(HASH_PATH,"w").write(data_hash)
