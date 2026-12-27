@@ -159,13 +159,17 @@ def main():
     # Show it as "(final)" and put the NEXT calendar month on top as the (pending) current.
     newest_final = bool(re.search(r"final", bymoc[order[0]]["source_file"] or "", re.I))
     if newest_final:
-        ny, nm = bymoc[order[0]]["ym"]
+        closed = order[0]
+        ny, nm = bymoc[closed]["ym"]
         ny, nm = (ny + 1, 1) if nm == 12 else (ny, nm + 1)
         cur = datetime.date(ny, nm, 1).strftime("%b %Y")
+        # Live tab shows ONLY current (pending) + the just-closed month.
+        # Older months stay in History (keeps the app light).
+        bymoc = {closed: bymoc[closed]}
         bymoc[cur] = {"mail_date": "", "source_file": "", "moc": cur,
                       "ym": [ny, nm], "pending": True, "tables": {}}
-        moclist = [{"code": cur, "label": cur, "ym": [ny, nm], "pending": True}]
-        moclist += [{"code": L, "label": L + " (final)", "ym": bymoc[L]["ym"]} for L in order]
+        moclist = [{"code": cur, "label": cur, "ym": [ny, nm], "pending": True},
+                   {"code": closed, "label": closed + " (final)", "ym": bymoc[closed]["ym"]}]
     else:
         moclist = [{"code": L, "label": L + (" (final)" if i > 0 else ""), "ym": bymoc[L]["ym"]}
                    for i, L in enumerate(order)]

@@ -283,10 +283,6 @@
       <p class="ttl">🏪 Outlets & Coverage</p>
       <p class="sub">Outlet lookup & sales trend, salesman & beat coverage, gaps, territory trends.</p>
     </div>
-    <div class="card tap" onclick="go('history')">
-      <p class="ttl">📈 History & performance</p>
-      <p class="sub">Each employee & RS, MOC by MOC, with quarterly and yearly roll-ups.</p>
-    </div>
     <div class="card tap" onclick="go('guide')">
       <p class="ttl">📖 User guide</p>
       <p class="sub">What each part of the app does and the logic behind it. Updated with every change — read this if you're ever stuck.</p>
@@ -1630,7 +1626,7 @@ function renderGuide(){
   // What's new
   h+=gSec('🆕 What\u2019s new (latest first)',
     b('27 Dec 2026')
-    +p('\u2022 <b>Month roll-over fixed</b> \u2014 once a month\u2019s FINAL secondary tracker arrives, that month moves to the <b>(final)</b> chip and the <b>new month becomes current</b> (shows a \u201cnot started yet\u201d note until its first tracker lands). Applies to Secondary & MIS.<br>\u2022 <b>History now rebuilds in the cloud</b> every run \u2014 a month shows up in History (by month & by person) as soon as its final tracker is in. Dec 2026 now included.<br>\u2022 Depot ATP: search keyboard no longer flips back to letters while typing numbers; table now fits the screen (no sideways scroll) and shows the material code.<br>\u2022 New <b>Force cloud refresh</b> button (More \u2192 Live data) \u2014 one tap rebuilds from the latest mails, waits for the cloud (shows \u201cBuilding\u2026\u201d), then auto-pulls the fresh data. No need to tap twice.<br>\u2022 ATP tab tidied: updated time now sits beside the depot buttons, and SKUs / ATP / Transit are three small boxes on one line.')
+    +p('\u2022 <b>Month roll-over fixed</b> \u2014 once a month\u2019s FINAL secondary tracker arrives, that month moves to the <b>(final)</b> chip and the <b>new month becomes current</b> (shows a \u201cnot started yet\u201d note until its first tracker lands). Applies to Secondary & MIS.<br>\u2022 <b>History now rebuilds in the cloud</b> every run \u2014 a month shows up in History (by month & by person) as soon as its final tracker is in. Dec 2026 now included.<br>\u2022 Depot ATP: search keyboard no longer flips back to letters while typing numbers; table now fits the screen (no sideways scroll) and shows the material code.<br>\u2022 New <b>Force cloud refresh</b> button (More \u2192 Live data) \u2014 one tap rebuilds from the latest mails, waits for the cloud (shows \u201cBuilding\u2026\u201d), then auto-pulls the fresh data. No need to tap twice.<br>\u2022 ATP tab tidied: updated time now sits beside the depot buttons, and SKUs / ATP / Transit are three small boxes on one line.<br>\u2022 <b>Lighter app:</b> Secondary & MIS now show only the <b>current + last month</b> (older months live in History). Removed the duplicate \u201cHistory & performance\u201d card from More \u2014 History is still one tap away via the <b>SGSA \u2192 History</b> chip.')
     +b('26 Dec 2026')
     +p('\u2022 <b>Depot stock (ATP)</b> simplified \u2014 table now shows just <b>ATP</b> (what\u2019s available to order) and <b>Transit</b>; sorted by highest ATP. Depot picker shows <b>VABH first, then ABDH</b>, and each row now shows its <b>material code</b> (to tell apart the same pack under two codes).<br>\u2022 Cloud build now <b>auto-retries the save</b> so overlapping builds no longer send GitHub \u201cfailed\u201d emails.')
     +b('25 Dec 2026')
