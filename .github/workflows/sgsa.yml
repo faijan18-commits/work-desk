@@ -92,6 +92,16 @@ jobs:
           DATA_KEY: ${{ secrets.DATA_KEY }}
         run: python scripts/update_primary.py
 
+      - name: Build Primary RS x SKU (value)
+        continue-on-error: true
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          DATA_KEY: ${{ secrets.DATA_KEY }}
+        run: |
+          which soffice >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq libreoffice-calc)
+          python scripts/update_primary_rssku.py
+
       - name: Build History (per MOC/quarter/year)
         continue-on-error: true
         env:
