@@ -1233,8 +1233,8 @@ function primeRsCard(r){
     } else if(dt==='ff'){
       const moc=(_rsbase&&_rsbase.moc)?_rsbase.moc:'';
       let fr=info.ff.filter(x=>x[2]).slice().sort(function(a,b){ return b[4]-a[4]; });
-      det+='<p class="quiet" style="margin:8px 2px 4px;font-size:11px">Who covers this RS \u2014 FF \u00d7 category (primary ACH from Secondary Tracker'+(moc?', '+esc(moc):'')+')</p>';
-      det+='<div class="card" style="padding:0;overflow:hidden"><table class="atpt"><colgroup><col><col class="num"></colgroup><thead><tr><th class="l">FF \u00b7 PLG \u00b7 Ch</th><th>ACH \u20b9L</th></tr></thead><tbody>'
+      det+='<p class="quiet" style="margin:8px 2px 4px;font-size:11px">Who covers this RS \u2014 FF \u00d7 category. ACH is <b>'+(moc?esc(moc):'last MOC')+' full month</b> (Secondary Tracker) \u2014 a full closed month, so it will <b>not</b> match the Jan-to-date total above.</p>';
+      det+='<div class="card" style="padding:0;overflow:hidden"><table class="atpt"><colgroup><col><col class="num"></colgroup><thead><tr><th class="l">FF \u00b7 PLG \u00b7 Ch</th><th>ACH \u20b9L*</th></tr></thead><tbody>'
         +fr.map(function(x){ return '<tr><td class="l">'+esc(x[2])+'<div class="quiet" style="font-size:11px">'+esc(x[0])+' \u00b7 '+esc(x[1])+'</div></td><td class="b">'+fmtL2(x[4])+'</td></tr>'; }).join('')
         +'</tbody></table></div>';
     }
