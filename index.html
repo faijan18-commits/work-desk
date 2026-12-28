@@ -277,11 +277,7 @@
     </div>
     <div class="card tap" onclick="go('primary')">
       <p class="ttl">🧾 Primary (sell-in)</p>
-      <p class="sub">Daily primary per distributor across the MOC, plus category totals. Your RS highlighted.</p>
-    </div>
-    <div class="card tap" onclick="go('rssku')">
-      <p class="ttl">🧩 Primary by RS × SKU</p>
-      <p class="sub">Which RS bought which SKU and for how much value (₹ lacs) — search by RS, or by SKU to see who bought it.</p>
+      <p class="sub">Per RS: daily primary, category totals, and SKU-level (who bought which SKU, for how much). Your RS highlighted.</p>
     </div>
     <div class="card tap" onclick="go('outlets')">
       <p class="ttl">🏪 Outlets & Coverage</p>
@@ -382,11 +378,6 @@
     <div id="primaryBody"></div>
   </section>
 
-  <!-- PRIMARY RS x SKU -->
-  <section class="view" id="v-rssku">
-    <h2 class="sec">Primary by RS × SKU</h2>
-    <div id="rsskuBody"></div>
-  </section>
 </main>
 
 <!-- Full-screen KPI image viewer -->
@@ -1006,7 +997,6 @@ function render(){
   else if(cur==='drives') renderDrives();
   else if(cur==='atp') renderAtp();
   else if(cur==='primary') renderPrimary();
-  else if(cur==='rssku') renderRsSku();
   else if(cur==='history'){ histTargetId='historyBody'; renderHistory(); }
 }
 
@@ -1165,42 +1155,116 @@ function atpSet(k,v){
 }
 
 const MY_RS={'10C253':'Dhruva','101458':'Om','10C711':'Confiance','10C676':'Monolistic','134083':'Khemani'};
-let primeTab='mine', primeQ='', primeOpen='', _primeData=null;
+let primeMode='rs', primeScope='mine', primeQ='', primeOpen='', primeSkuQ='', primeSortF='tot', primeSortDir='desc', _primeData=null, _rsskuData=null, _rsskuLoading=false;
+function fmtL2(v){ return (Math.round(v*100)/100).toLocaleString('en-IN'); }
+function primeArrow(f){ return primeSortF===f ? (primeSortDir==='desc'?' \u25bc':' \u25b2') : ''; }
+function _rsskuByCode(){ if(!window.__RSSKUMAP && _rsskuData){ const m={}; (_rsskuData.rs||[]).forEach(function(r){ m[r.c]=r; }); window.__RSSKUMAP=m; } return window.__RSSKUMAP||{}; }
+async function ensureRssku(){
+  if(_rsskuData||_rsskuLoading) return;
+  _rsskuLoading=true; window.__RSSKUMAP=null;
+  try{ const key=localStorage.getItem('mwd_sgsa_key'); const r=await fetch('primary_rssku.enc?t='+Date.now(),{cache:'no-store'}); if(r.ok){ _rsskuData=JSON.parse(await decryptEnc(await r.json(),key)); } }catch(e){}
+  _rsskuLoading=false;
+  const el=document.getElementById('primeResults'); if(el) el.innerHTML=primeResultsHtml();
+}
 async function renderPrimary(){
   const body=document.getElementById('primaryBody'); if(!body) return;
   const key=localStorage.getItem('mwd_sgsa_key'); if(!key){ body.innerHTML=_lockCard('primary'); return; }
   if(!_primeData){ body.innerHTML='<div class="card"><p class="quiet">Loading primary\u2026</p></div>';
     try{ const r=await fetch('primary.enc?t='+Date.now(),{cache:'no-store'}); if(r.ok) _primeData=JSON.parse(await decryptEnc(await r.json(),key)); }catch(e){} }
-  if(!_primeData){ body.innerHTML='<div class="card"><p class="ttl">No primary yet</p><p class="sub">Forward the Primary Reports to faijan.labs (filename contains \u201cPrimary\u201d) \u2014 appears here within ~15 min.</p></div>'; return; }
-  const dates=_primeData.dates||[]; const fmtDay=s=>s.slice(6,8)+'/'+s.slice(4,6);
-  let h='<div class="card"><p class="sub" style="margin-top:0">Primary (sell-in) \u2014 updated '+esc(_primeData.updated_at||'')+'. Values in \u20b9 lakhs.</p>'
-    +'<div class="chips">'+[['mine','My RS'],['all','All RS'],['cat','Categories']].map(t=>'<button class="'+(primeTab===t[0]?'on':'')+'" onclick="primeSet(\'tab\',\''+t[0]+'\')">'+t[1]+'</button>').join('')+'</div></div>';
-  if(primeTab==='cat'){
-    const ct=_primeData.cat_totals||{};
-    h+='<div class="tiles">'+Object.keys(ct).map(k=>'<div class="tile"><div class="n">'+fmtL(ct[k].val)+'</div><div class="l">'+esc(k)+' \u00b7 \u20b9L</div></div>').join('')+'</div>';
-    h+=(_primeData.clusters||[]).map(c=>'<div class="card"><p class="ttl" style="margin:0 0 4px">'+esc(c.cluster)+'</p>'+Object.keys(c.cats).map(k=>'<p class="sub" style="margin:2px 0">'+esc(k)+': \u20b9'+fmtL(c.cats[k].val)+'L \u00b7 '+fmtK(c.cats[k].qty)+' cld</p>').join('')+'</div>').join('');
-    body.innerHTML=h; return;
+  if(!_primeData){ body.innerHTML='<div class="card"><p class="ttl">No primary yet</p><p class="sub">Forward the Primary Reports to faijan.labs \u2014 appears here within ~15 min.</p></div>'; return; }
+  const modes=[['rs','By RS'],['sku','By SKU \u2014 who bought it'],['cat','Categories']];
+  let h='<div class="card"><p class="sub" style="margin-top:0">Primary (sell-in) \u2014 updated '+esc(_primeData.updated_at||'')+'. \u20b9 lakhs.</p>'
+    +'<div class="chips">'+modes.map(m=>'<button class="'+(m[0]===primeMode?'on':'')+'" onclick="primeSet(\'mode\',\''+m[0]+'\')">'+m[1]+'</button>').join('')+'</div>';
+  if(primeMode==='rs'){
+    h+='<div class="chips" style="margin-top:8px">'+[['mine','My RS'],['all','All RS']].map(t=>'<button class="'+(primeScope===t[0]?'on':'')+'" onclick="primeSet(\'scope\',\''+t[0]+'\')">'+t[1]+'</button>').join('')+'</div>';
   }
-  let rows=_primeData.rows.slice();
-  if(primeTab==='mine') rows=rows.filter(r=>MY_RS[r.code]);
-  else { h+='<div class="card"><input id="primeQ" placeholder="Search distributor / town / cluster" value="'+esc(primeQ)+'" oninput="primeSet(\'q\',this.value)"></div>';
-    if(primeQ){ const q=primeQ.toLowerCase(); rows=rows.filter(r=>((r.name+' '+r.code+' '+r.town+' '+r.cl).toLowerCase().includes(q))); } }
-  rows.sort((a,b)=>b.tot-a.tot);
-  const capped = primeTab==='all' && !primeQ; if(capped) rows=rows.slice(0,100);
-  if(primeTab==='mine' && !rows.length){ h+='<div class="card"><p class="sub">None of your RS have primary in this report yet.</p></div>'; }
-  h+=rows.map(r=>{
+  if(primeMode==='rs'||primeMode==='sku'){
+    h+='<div class="chips" style="margin-top:8px"><span class="quiet" style="font-size:11px;align-self:center;margin-right:4px">Sort:</span>'
+      +'<button class="'+(primeSortF==='tot'?'on':'')+'" onclick="primeSet(\'sort\',\'tot\')">Total'+primeArrow('tot')+'</button>'
+      +'<button class="'+(primeSortF==='last'?'on':'')+'" onclick="primeSet(\'sort\',\'last\')">Last'+primeArrow('last')+'</button></div>';
+  }
+  if(primeMode==='rs'&&primeScope==='all') h+='<input id="primeQ" placeholder="Search distributor / town / cluster" value="'+esc(primeQ)+'" oninput="primeSet(\'q\',this.value)" style="margin-top:8px">';
+  if(primeMode==='sku') h+='<input id="primeSkuQ" placeholder="Search SKU name / code" value="'+esc(primeSkuQ)+'" oninput="primeSet(\'skuq\',this.value)" style="margin-top:8px">';
+  if(primeMode==='sku'||(primeMode==='rs')) h+='<p class="quiet" style="font-size:11px;margin:6px 0 0">Tap <b>Total</b> or <b>Last</b> to sort; tap again to flip high\u2194low. \u201cLast\u201d = most recent day (RS) / since previous update (SKU).</p>';
+  h+='</div><div id="primeResults">'+primeResultsHtml()+'</div>';
+  body.innerHTML=h;
+  if(primeMode==='sku') ensureRssku();
+}
+function primeLastDay(r){ const dates=_primeData.dates||[]; const a=r.d||[]; for(let i=a.length-1;i>=0;i--){ if(a[i]) return [dates[i], a[i]]; } return null; }
+function primeResultsHtml(){
+  const d=_primeData; if(!d) return '';
+  const dates=d.dates||[]; const fmtDay=s=>s.slice(6,8)+'/'+s.slice(4,6);
+  if(primeMode==='cat'){
+    const ct=d.cat_totals||{};
+    let h='<div class="tiles tiles3">'+Object.keys(ct).map(k=>'<div class="tile"><div class="n">'+fmtL(ct[k].val)+'</div><div class="l">'+esc(k)+'</div></div>').join('')+'</div>';
+    h+=(d.clusters||[]).map(c=>'<div class="card"><p class="ttl" style="margin:0 0 4px">'+esc(c.cluster)+'</p>'+Object.keys(c.cats).map(k=>'<p class="sub" style="margin:2px 0">'+esc(k)+': \u20b9'+fmtL(c.cats[k].val)+'L \u00b7 '+fmtK(c.cats[k].qty)+' cld</p>').join('')+'</div>').join('');
+    return h;
+  }
+  if(primeMode==='sku'){
+    if(!_rsskuData) return '<div class="card"><p class="quiet">Loading SKU detail\u2026 (big file, a few seconds)</p></div>';
+    const q=primeSkuQ.trim().toLowerCase();
+    if(!q) return '<div class="card"><p class="quiet">Type a SKU name or code to see which RS bought it, and for how much.</p></div>';
+    const hd=!!_rsskuData.has_delta; const hits=[];
+    (_rsskuData.rs||[]).forEach(function(r){ r.sk.forEach(function(sx){ if(sx[0].toLowerCase().includes(q)) hits.push([r.n||r.c, r.c, sx[0], sx[1], sx[2], sx.length>3?sx[3]:0]); }); });
+    if(!hits.length) return '<div class="card"><p class="quiet">No SKU match.</p></div>';
+    const kk=primeSortF==='last'?5:3;
+    hits.sort(function(a,b){ return primeSortDir==='asc'?(a[kk]-b[kk]):(b[kk]-a[kk]); });
+    const totT=Math.round(hits.reduce((s,x)=>s+x[3],0)*100)/100, totD=Math.round(hits.reduce((s,x)=>s+x[5],0)*100)/100;
+    const show=hits.slice(0,300);
+    let h='<div class="tiles tiles3"><div class="tile accent"><div class="n">'+hits.length+'</div><div class="l">RS\u00d7SKU</div></div><div class="tile"><div class="n">\u20b9'+fmtL2(totT)+'</div><div class="l">Total L</div></div><div class="tile"><div class="n">'+(hd?'\u20b9'+fmtL2(totD):new Set(hits.map(x=>x[1])).size)+'</div><div class="l">'+(hd?'Last L':'RS')+'</div></div></div>';
+    const colg='<colgroup><col>'+'<col class="num">'.repeat(hd?2:1)+'</colgroup>';
+    h+='<div class="card" style="padding:0;overflow:hidden"><table class="atpt">'+colg
+      +'<thead><tr><th class="l">RS \u00b7 SKU</th><th>Total \u20b9L</th>'+(hd?'<th>Last \u20b9L</th>':'')+'</tr></thead><tbody>'
+      +show.map(function(x){ const lc=hd?'<td class="b" style="color:'+(x[5]<0?'#b91c1c':(x[5]>0?'#047857':'#94a3b8'))+'">'+(x[5]?fmtL2(x[5]):'\u00b7')+'</td>':''; return '<tr><td class="l">'+esc(x[0])+'<div class="quiet" style="font-size:11px">'+esc(x[2])+' \u00b7 qty '+x[4]+'</div></td><td class="b">'+fmtL2(x[3])+'</td>'+lc+'</tr>'; }).join('')
+      +'</tbody></table></div>'+(hits.length>300?'<p class="quiet" style="text-align:center">Top 300 of '+hits.length+' \u2014 narrow your search.</p>':'');
+    return h;
+  }
+  // ---- By RS ----
+  let rows=d.rows.slice();
+  if(primeScope==='mine') rows=rows.filter(r=>MY_RS[r.code]);
+  else if(primeQ){ const q=primeQ.toLowerCase(); rows=rows.filter(r=>((r.name+' '+r.code+' '+r.town+' '+r.cl).toLowerCase().includes(q))); }
+  const lastOf=r=>{ const ld=primeLastDay(r); return ld?ld[1]:0; };
+  rows.sort(function(a,b){ const va=primeSortF==='last'?lastOf(a):a.tot, vb=primeSortF==='last'?lastOf(b):b.tot; return primeSortDir==='asc'?(va-vb):(vb-va); });
+  const capped = primeScope==='all' && !primeQ; if(capped) rows=rows.slice(0,100);
+  if(primeScope==='mine' && !rows.length) return '<div class="card"><p class="sub">None of your RS have primary in this report yet.</p></div>';
+  const map=_rsskuByCode();
+  let out=rows.map(function(r){
     const open=primeOpen===r.code;
     const mine=MY_RS[r.code]?'<span style="background:#e5edff;color:#1d4ed8;font-size:10px;font-weight:700;padding:2px 6px;border-radius:5px;margin-right:5px">MINE</span>':'';
+    const ld=primeLastDay(r); const lastbadge=ld?'<div class="quiet" style="font-size:11px">last '+fmtDay(ld[0])+': \u20b9'+fmtL2(ld[1])+'L</div>':'';
     let det='';
-    if(open){ det='<div class="sgwrap" style="margin-top:8px"><table class="sgt"><tr><th class="l">Day</th><th>\u20b9L</th></tr>'+dates.map((d,i)=>r.d[i]?('<tr><td class="l">'+fmtDay(d)+'</td><td class="b">'+r.d[i].toFixed(2)+'</td></tr>'):'').join('')+'</table></div>'; }
-    return '<div class="card tap" onclick="primeSet(\'open\',\''+r.code+'\')"><div style="display:flex;justify-content:space-between;gap:8px"><div style="flex:1;min-width:0"><p class="ttl" style="margin:0">'+mine+esc(r.name)+'</p><p class="sub" style="margin:2px 0 0">'+esc(r.code)+' \u00b7 '+esc(r.town||r.cl)+'</p></div><div style="text-align:right"><p class="ttl" style="margin:0">\u20b9'+r.tot.toFixed(1)+'L</p><p class="quiet" style="margin:0;font-size:11px">MOC primary</p></div></div>'+det+'</div>';
+    if(open){
+      let drows=''; for(let i=dates.length-1;i>=0;i--){ if(r.d[i]) drows+='<tr><td class="l">'+fmtDay(dates[i])+'</td><td class="b">'+fmtL2(r.d[i])+'</td></tr>'; }
+      det='<div class="card" style="padding:0;overflow:hidden;margin-top:8px"><table class="atpt"><colgroup><col><col class="num"></colgroup><thead><tr><th class="l">Day</th><th>\u20b9L</th></tr></thead><tbody>'+drows+'</tbody></table></div>';
+      if(!_rsskuData){ det+='<p class="quiet" style="text-align:center;margin:8px 0 0">Loading SKUs\u2026</p>'; }
+      else {
+        const rr=map[r.code];
+        if(rr && rr.sk && rr.sk.length){
+          const hd=!!_rsskuData.has_delta;
+          let sk=rr.sk.slice(); const kf=primeSortF==='last'?(s=>s.length>3?s[3]:0):(s=>s[1]);
+          sk.sort(function(a,b){ return primeSortDir==='asc'?(kf(a)-kf(b)):(kf(b)-kf(a)); });
+          sk=sk.slice(0,400);
+          const colg='<colgroup><col>'+'<col class="num">'.repeat(hd?2:1)+'</colgroup>';
+          det+='<p class="quiet" style="margin:10px 2px 4px;font-size:11px">SKU detail (MT-Retails cut \u2014 may read ~1% under the headline)</p>';
+          det+='<div class="card" style="padding:0;overflow:hidden"><table class="atpt">'+colg+'<thead><tr><th class="l">SKU</th><th>Total \u20b9L</th>'+(hd?'<th>Last \u20b9L</th>':'')+'</tr></thead><tbody>'
+            +sk.map(function(sx){ const dv=sx.length>3?sx[3]:0; const lc=hd?'<td class="b" style="color:'+(dv<0?'#b91c1c':(dv>0?'#047857':'#94a3b8'))+'">'+(dv?fmtL2(dv):'\u00b7')+'</td>':''; return '<tr><td class="l">'+esc(sx[0])+'<div class="quiet" style="font-size:11px">qty '+sx[2]+'</div></td><td class="b">'+fmtL2(sx[1])+'</td>'+lc+'</tr>'; }).join('')
+            +'</tbody></table></div>'+(rr.sk.length>400?'<p class="quiet" style="text-align:center">Top 400 of '+rr.sk.length+' SKUs</p>':'');
+        } else { det+='<p class="quiet" style="text-align:center;margin:8px 0 0">No SKU-level primary for this RS in the MT-Retails pivot.</p>'; }
+      }
+    }
+    return '<div class="card tap" onclick="primeSet(\'open\',\''+r.code+'\')"><div style="display:flex;justify-content:space-between;gap:8px"><div style="flex:1;min-width:0"><p class="ttl" style="margin:0">'+mine+esc(r.name)+'</p><p class="sub" style="margin:2px 0 0">'+esc(r.code)+' \u00b7 '+esc(r.town||r.cl)+'</p></div><div style="text-align:right;white-space:nowrap"><p class="ttl" style="margin:0">\u20b9'+fmtL2(r.tot)+'L</p>'+lastbadge+'<p class="quiet" style="margin:0;font-size:11px">'+(open?'close \u25b2':'details \u25bc')+'</p></div></div>'+det+'</div>';
   }).join('');
-  if(capped) h+='<p class="quiet" style="text-align:center">Top 100 by primary \u2014 search for any distributor.</p>';
-  body.innerHTML=h;
-  const qi=document.getElementById('primeQ'); if(qi&&primeQ){ qi.focus(); qi.setSelectionRange(qi.value.length,qi.value.length); }
+  if(capped) out+='<p class="quiet" style="text-align:center">Top 100 by primary \u2014 search for any distributor.</p>';
+  return out;
 }
-function primeSet(k,v){ if(k==='tab'){primeTab=v;primeOpen='';} if(k==='q'){primeQ=v;} if(k==='open'){primeOpen=(primeOpen===v?'':v);}
-  if(k==='q'){ clearTimeout(window._pqT); window._pqT=setTimeout(renderPrimary,250); } else renderPrimary(); }
+function primeSet(k,v){
+  if(k==='mode'){ primeMode=v; primeOpen=''; if(v==='sku') ensureRssku(); renderPrimary(); return; }
+  if(k==='scope'){ primeScope=v; primeOpen=''; primeQ=''; renderPrimary(); return; }
+  if(k==='sort'){ if(primeSortF===v) primeSortDir=(primeSortDir==='desc'?'asc':'desc'); else { primeSortF=v; primeSortDir='desc'; } const el=document.getElementById('primeResults'); if(el) el.innerHTML=primeResultsHtml(); return; }
+  if(k==='open'){ primeOpen=(primeOpen===v?'':v); if(primeOpen && !_rsskuData) ensureRssku(); const el=document.getElementById('primeResults'); if(el) el.innerHTML=primeResultsHtml(); return; }
+  if(k==='q'){ primeQ=v; clearTimeout(window._pqT); window._pqT=setTimeout(function(){ const el=document.getElementById('primeResults'); if(el) el.innerHTML=primeResultsHtml(); },250); return; }
+  if(k==='skuq'){ primeSkuQ=v; clearTimeout(window._psqT); window._psqT=setTimeout(function(){ const el=document.getElementById('primeResults'); if(el) el.innerHTML=primeResultsHtml(); },280); return; }
+}
 
 /* ---- PROSPECT form ---- */
 function formProspect(id){
@@ -1622,7 +1686,7 @@ function kpiClose(){ document.getElementById('kpiOv').style.display='none'; }
 function kpiDelete(mi){ if(!confirm('Delete this picture from this device?')) return; (DB.kpiImages||[]).splice(mi,1); save(); renderKpis(); }
 
 /* ===================== USER GUIDE ===================== */
-const GUIDE_UPDATED='27 Dec 2026';
+const GUIDE_UPDATED='28 Dec 2026';
 function gSec(title, inner, open){
   return '<details '+(open?'open':'')+' style="margin-bottom:10px"><summary style="cursor:pointer;list-style:none;padding:13px 14px;background:#fff;border:1px solid var(--line);border-radius:12px;font-weight:700;font-size:14.5px;color:var(--ink,#1a2340)">'+title+'</summary><div class="card" style="margin-top:6px">'+inner+'</div></details>';
 }
@@ -1637,7 +1701,7 @@ function renderGuide(){
   // What's new
   h+=gSec('🆕 What\u2019s new (latest first)',
     b('27 Dec 2026')
-    +p('\u2022 <b>Month roll-over fixed</b> \u2014 once a month\u2019s FINAL secondary tracker arrives, that month moves to the <b>(final)</b> chip and the <b>new month becomes current</b> (shows a \u201cnot started yet\u201d note until its first tracker lands). Applies to Secondary & MIS.<br>\u2022 <b>History now rebuilds in the cloud</b> every run \u2014 a month shows up in History (by month & by person) as soon as its final tracker is in. Dec 2026 now included.<br>\u2022 Depot ATP: search keyboard no longer flips back to letters while typing numbers; table now fits the screen (no sideways scroll) and shows the material code.<br>\u2022 New <b>Force cloud refresh</b> button (More \u2192 Live data) \u2014 one tap rebuilds from the latest mails, waits for the cloud (shows \u201cBuilding\u2026\u201d), then auto-pulls the fresh data. No need to tap twice.<br>\u2022 ATP tab tidied: updated time now sits beside the depot buttons, and SKUs / ATP / Transit are three small boxes on one line.<br>\u2022 <b>Lighter app:</b> Secondary & MIS now show only the <b>current + last month</b> (older months live in History). Removed the duplicate \u201cHistory & performance\u201d card from More \u2014 History is still one tap away via the <b>SGSA \u2192 History</b> chip.<br>\u2022 New <b>Primary by RS \u00d7 SKU</b> (More) \u2014 which RS bought which SKU for how much value (\u20b9 lacs); search by RS, or by SKU to see who bought it. Now also shows a <b>Last update</b> column (what was bought since the previous Primary) with a Total/Last <b>sort</b> toggle.')
+    +p('\u2022 <b>Month roll-over fixed</b> \u2014 once a month\u2019s FINAL secondary tracker arrives, that month moves to the <b>(final)</b> chip and the <b>new month becomes current</b> (shows a \u201cnot started yet\u201d note until its first tracker lands). Applies to Secondary & MIS.<br>\u2022 <b>History now rebuilds in the cloud</b> every run \u2014 a month shows up in History (by month & by person) as soon as its final tracker is in. Dec 2026 now included.<br>\u2022 Depot ATP: search keyboard no longer flips back to letters while typing numbers; table now fits the screen (no sideways scroll) and shows the material code.<br>\u2022 New <b>Force cloud refresh</b> button (More \u2192 Live data) \u2014 one tap rebuilds from the latest mails, waits for the cloud (shows \u201cBuilding\u2026\u201d), then auto-pulls the fresh data. No need to tap twice.<br>\u2022 ATP tab tidied: updated time now sits beside the depot buttons, and SKUs / ATP / Transit are three small boxes on one line.<br>\u2022 <b>Lighter app:</b> Secondary & MIS now show only the <b>current + last month</b> (older months live in History). Removed the duplicate \u201cHistory & performance\u201d card from More \u2014 History is still one tap away via the <b>SGSA \u2192 History</b> chip.<br>\u2022 New <b>Primary by RS \u00d7 SKU</b> (More) \u2014 which RS bought which SKU for how much value (\u20b9 lacs); search by RS, or by SKU to see who bought it.<br>\u2022 <b>Primary is now one tab</b> (By RS / By SKU / Categories) \u2014 the day-by-day view is vertical (no sideways scroll), each RS shows Total + last day, and expanding an RS shows its SKUs too. Tap <b>Total/Last</b> to sort high\u2194low.')
     +b('26 Dec 2026')
     +p('\u2022 <b>Depot stock (ATP)</b> simplified \u2014 table now shows just <b>ATP</b> (what\u2019s available to order) and <b>Transit</b>; sorted by highest ATP. Depot picker shows <b>VABH first, then ABDH</b>, and each row now shows its <b>material code</b> (to tell apart the same pack under two codes).<br>\u2022 Cloud build now <b>auto-retries the save</b> so overlapping builds no longer send GitHub \u201cfailed\u201d emails.')
     +b('25 Dec 2026')
@@ -1717,19 +1781,12 @@ function renderGuide(){
 
   // Primary
   h+=gSec('🧾 Primary (sell-in)',
-    p('Daily primary (company \u2192 distributor) across the MOC, for every RS, plus category totals. Your own RS are tagged <b>MINE</b>.')
-    +b('How it updates')+p('Forward the <b>Primary Reports</b> from Outlook to faijan.labs (filename has \u201cPrimary\u201d). Built in the cloud, encrypted, in the app within ~15 min.')
-    +b('The three tabs')+p('\u2022 <b>My RS</b> \u2014 your distributors\u2019 daily primary + MOC total.<br>\u2022 <b>All RS</b> \u2014 search any distributor (top 100 by primary shown until you search); kept for comparing/tracking all RS.<br>\u2022 <b>Categories</b> \u2014 DETS / FNB / PP / HFD totals (\u20b9 lakhs + cases) overall and by cluster.')
-    +p('Tap any distributor to expand its <b>day-by-day</b> primary. Values are in \u20b9 lakhs.')
-    +p('<i>Note:</i> this tab is distributor-level daily. For <b>per-SKU</b> detail see <b>Primary by RS \u00d7 SKU</b> below. FF-wise will come later by mapping each RS to its FF from your secondary tracker.'));
-
-  h+=gSec('\U0001F9E9 Primary by RS \u00d7 SKU',
-    p('Which RS bought which SKU, and for how much <b>value (\u20b9 lacs)</b> + quantity, for the running MOC \u2014 across <b>all</b> RS.')
-    +b('Where it comes from')+p('The Primary report hides this detail inside a pivot; the cloud reads that detail automatically from the same mail you already forward \u2014 nothing extra to send.')
-    +b('By RS')+p('Search or tap a distributor to expand its SKUs, sorted by value. Shows \u20b9 lacs and qty per SKU.')
-    +b('By SKU \u2014 who bought it')+p('Search a SKU (name or code) to see <b>every RS that bought it</b> and for how much \u2014 handy for spotting cross-RS / infiltration patterns later.')
-    +b('Total vs Last update')+p('Each SKU shows its <b>MOC-to-date total</b> and a <b>Last</b> column = what was bought <b>since the previous Primary update</b> (green = new buying, red = correction). Use the <b>Sort</b> toggle to rank by Total or by Last update. The file has no per-day SKU split, so \u201cLast\u201d is the change between the last two Primary snapshots.')
-    +p('<i>Loads on demand</i> (it\u2019s a big file), so the first open takes a few seconds. Updates with every Primary mail.'));
+    p('Primary (company \u2192 distributor) for the running MOC \u2014 one tab, three modes. Your own RS are tagged <b>MINE</b>. Values in \u20b9 lakhs.')
+    +b('How it updates')+p('Forward the <b>Primary Reports</b> from Outlook to faijan.labs (filename has \u201cPrimary\u201d). Built in the cloud, in the app within ~15 min.')
+    +b('By RS')+p('Toggle <b>My RS / All RS</b> (search any distributor; top 100 shown until you search). Each card shows the <b>MOC total</b> and the <b>last day</b> bought. Tap a distributor to expand: a <b>day-by-day</b> list (newest first, no sideways scroll) and the full <b>SKU breakdown</b> (Total + Last side by side).')
+    +b('By SKU \u2014 who bought it')+p('Search a SKU (name or code) to see <b>every RS that bought it</b> and for how much \u2014 for cross-RS / infiltration spotting.')
+    +b('Sort')+p('Tap <b>Total</b> or <b>Last</b> to sort; tap again to flip high\u2194low. It sorts the RS list, the SKUs inside, and the By-SKU results. \u201cLast\u201d = the most recent day (RS level) or what was bought since the previous update (SKU level; green = new buying, red = correction).')
+    +p('<i>Note:</i> the headline total is the full day-level primary; the SKU breakdown is HUL\u2019s MT-Retails cut and can read ~1% under it. SKU detail loads on demand (big file), so the first expand takes a moment.'));
 
   // Terms
   h+=gSec('📘 Key terms',
@@ -2050,7 +2107,7 @@ function covOutletCard(o){
 async function _encTag(fn){
   try{ const r=await fetch(fn+'?h='+Date.now(),{method:'HEAD',cache:'no-store'}); return r.headers.get('etag')||r.headers.get('last-modified')||''; }catch(e){ return ''; }
 }
-function _dropDataCache(){ _atpData=null; _primeData=null; _kpiAll=[]; _rsskuData=null; try{ window.__HIST=null; }catch(e){} }
+function _dropDataCache(){ _atpData=null; _primeData=null; _kpiAll=[]; _rsskuData=null; try{ window.__HIST=null; window.__RSSKUMAP=null; }catch(e){} }
 async function forceCloudRefresh(){
   var set=function(m){ var e=document.getElementById('refreshStat'); if(e) e.textContent=m; };
   var btn=function(label,dis){ var b=document.getElementById('refreshBtn'); if(b){ b.textContent=label; b.disabled=!!dis; } };
@@ -2075,79 +2132,6 @@ async function forceCloudRefresh(){
   _dropDataCache(); if(typeof render==='function') render(); btn('\ud83d\udd04 Refresh now',false);
   if(done) set('\u2705 Updated with the latest cloud data \u2014 open any tab to see it.');
   else set('Pulled current data. The rebuild may still be finishing, or there was no new mail \u2014 tap Refresh again in a minute if the numbers still look old.');
-}
-let rsskuMode='rs', rsskuQ='', rsskuOpen='', rsskuSort='t', _rsskuData=null;
-function fmtL2(v){ return (Math.round(v*100)/100).toLocaleString('en-IN'); }
-async function renderRsSku(){
-  const body=document.getElementById('rsskuBody'); if(!body) return;
-  const key=localStorage.getItem('mwd_sgsa_key'); if(!key){ body.innerHTML=_lockCard('RS \u00d7 SKU primary'); return; }
-  if(!_rsskuData){ body.innerHTML='<div class="card"><p class="quiet">Loading RS \u00d7 SKU primary\u2026 first load can take a few seconds (big file).</p></div>';
-    try{ const r=await fetch('primary_rssku.enc?t='+Date.now(),{cache:'no-store'}); if(r.ok) _rsskuData=JSON.parse(await decryptEnc(await r.json(),key)); }catch(e){} }
-  if(!_rsskuData){ body.innerHTML='<div class="card"><p class="ttl">No RS \u00d7 SKU data yet</p><p class="sub">Forward the Primary Reports to faijan.labs \u2014 it appears here within ~15 min.</p></div>'; return; }
-  const hd=!!_rsskuData.has_delta;
-  const modes=[['rs','By RS'],['sku','By SKU \u2014 who bought it']];
-  let h='<div class="card"><p class="sub" style="margin-top:0">Primary by RS \u00d7 SKU \u2014 \u20b9 value in lacs. Updated '+esc(_rsskuData.updated_at||'')+'</p>'
-    +'<div class="chips">'+modes.map(m=>'<button class="'+(m[0]===rsskuMode?'on':'')+'" onclick="rsskuSet(\'mode\',\''+m[0]+'\')">'+m[1]+'</button>').join('')+'</div>';
-  if(hd){
-    h+='<div class="chips" style="margin-top:8px"><span class="quiet" style="font-size:11px;align-self:center;margin-right:4px">Sort:</span>'
-      +'<button class="'+(rsskuSort==='t'?'on':'')+'" onclick="rsskuSet(\'sort\',\'t\')">Total</button>'
-      +'<button class="'+(rsskuSort==='d'?'on':'')+'" onclick="rsskuSet(\'sort\',\'d\')">Last update</button></div>';
-  }
-  h+='<input id="rsskuQ" placeholder="'+(rsskuMode==='rs'?'Search RS name / code':'Search SKU name / code')+'" value="'+esc(rsskuQ)+'" oninput="rsskuSet(\'q\',this.value)" style="margin-top:8px">';
-  if(hd) h+='<p class="quiet" style="font-size:11px;margin:6px 0 0">\u201cLast\u201d = bought since the previous update'+(_rsskuData.prev_updated?' ('+esc(_rsskuData.prev_updated)+')':'')+'.</p>';
-  h+='</div><div id="rsskuResults">'+rsskuResultsHtml()+'</div>';
-  body.innerHTML=h;
-}
-function rsskuResultsHtml(){
-  const d=_rsskuData; if(!d) return ''; const hd=!!d.has_delta;
-  const q=rsskuQ.trim().toLowerCase();
-  const dv=function(s){ return s.length>3?s[3]:0; };
-  const colg='<colgroup><col>'+'<col class="num">'.repeat(hd?2:1)+'</colgroup>';
-  const dcell=function(x){ return hd?('<td class="b" style="color:'+(x<0?'#b91c1c':(x>0?'#047857':'#94a3b8'))+'">'+(x?fmtL2(x):'\u00b7')+'</td>'):''; };
-  if(rsskuMode==='rs'){
-    let list=(d.rs||[]).slice();
-    if(q) list=list.filter(r=>((r.n||'')+' '+r.c).toLowerCase().includes(q));
-    if(hd && rsskuSort==='d') list.sort((a,b)=>(b.d||0)-(a.d||0));
-    const total=list.length; list=list.slice(0,200);
-    if(!list.length) return '<div class="card"><p class="quiet">No RS match.</p></div>';
-    let out=list.map(function(r){
-      const open=rsskuOpen===r.c; let inner='';
-      if(open){
-        let sk=r.sk.slice();
-        if(hd && rsskuSort==='d') sk.sort((a,b)=>dv(b)-dv(a));
-        sk=sk.slice(0,400);
-        inner='<div class="card" style="padding:0;overflow:hidden;margin-top:8px"><table class="atpt">'+colg
-          +'<thead><tr><th class="l">SKU</th><th>Total \u20b9L</th>'+(hd?'<th>Last \u20b9L</th>':'')+'</tr></thead><tbody>'
-          +sk.map(function(sx){ return '<tr><td class="l">'+esc(sx[0])+'<div class="quiet" style="font-size:11px">qty '+sx[2]+'</div></td><td class="b" style="color:'+(sx[1]<0?'#b91c1c':'inherit')+'">'+fmtL2(sx[1])+'</td>'+dcell(dv(sx))+'</tr>'; }).join('')
-          +'</tbody></table></div>'+(r.sk.length>400?'<p class="quiet" style="text-align:center">Top 400 of '+r.sk.length+' SKUs</p>':'');
-      }
-      const lastbadge=(hd&&r.d)?'<div class="quiet" style="font-size:11px">last \u20b9'+fmtL2(r.d)+'L</div>':'';
-      return '<div class="card tap" onclick="rsskuToggle(\''+esc(r.c)+'\')"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><b>'+esc(r.n||r.c)+'</b><div class="quiet" style="font-size:11px">'+esc(r.c)+' \u00b7 '+r.sk.length+' SKUs</div></div><div style="text-align:right;white-space:nowrap"><b>\u20b9'+fmtL2(r.t)+'L</b>'+lastbadge+'<div class="quiet" style="font-size:11px">'+(open?'close \u25b2':'SKUs \u25bc')+'</div></div></div>'+inner+'</div>';
-    }).join('');
-    if(total>200) out+='<p class="quiet" style="text-align:center">Showing top 200 of '+total+' RS \u2014 search to narrow.</p>';
-    return out;
-  } else {
-    if(!q) return '<div class="card"><p class="quiet">Type a SKU name or code to see which RS bought it, and for how much.</p></div>';
-    const hits=[];
-    (d.rs||[]).forEach(function(r){ r.sk.forEach(function(sx){ if(sx[0].toLowerCase().includes(q)) hits.push([r.n||r.c, r.c, sx[0], sx[1], sx[2], dv(sx)]); }); });
-    if(!hits.length) return '<div class="card"><p class="quiet">No SKU match.</p></div>';
-    hits.sort(function(a,b){ return (hd&&rsskuSort==='d') ? (b[5]-a[5]) : (b[3]-a[3]); });
-    const totT=Math.round(hits.reduce(function(s,x){return s+x[3];},0)*100)/100;
-    const totD=Math.round(hits.reduce(function(s,x){return s+x[5];},0)*100)/100;
-    const show=hits.slice(0,300);
-    let h='<div class="tiles tiles3"><div class="tile accent"><div class="n">'+hits.length+'</div><div class="l">RS\u00d7SKU</div></div><div class="tile"><div class="n">\u20b9'+fmtL2(totT)+'</div><div class="l">Total L</div></div><div class="tile"><div class="n">'+(hd?'\u20b9'+fmtL2(totD):new Set(hits.map(function(x){return x[1];})).size)+'</div><div class="l">'+(hd?'Last L':'RS')+'</div></div></div>';
-    h+='<div class="card" style="padding:0;overflow:hidden"><table class="atpt">'+colg
-      +'<thead><tr><th class="l">RS \u00b7 SKU</th><th>Total \u20b9L</th>'+(hd?'<th>Last \u20b9L</th>':'')+'</tr></thead><tbody>'
-      +show.map(function(x){ return '<tr><td class="l">'+esc(x[0])+'<div class="quiet" style="font-size:11px">'+esc(x[2])+' \u00b7 qty '+x[4]+'</div></td><td class="b" style="color:'+(x[3]<0?'#b91c1c':'inherit')+'">'+fmtL2(x[3])+'</td>'+dcell(x[5])+'</tr>'; }).join('')
-      +'</tbody></table></div>'+(hits.length>300?'<p class="quiet" style="text-align:center">Top 300 of '+hits.length+' \u2014 narrow your search.</p>':'');
-    return h;
-  }
-}
-function rsskuToggle(c){ rsskuOpen=(rsskuOpen===c?'':c); const el=document.getElementById('rsskuResults'); if(el) el.innerHTML=rsskuResultsHtml(); }
-function rsskuSet(k,v){
-  if(k==='mode'){ rsskuMode=v; rsskuOpen=''; rsskuQ=''; renderRsSku(); return; }
-  if(k==='sort'){ rsskuSort=v; const el=document.getElementById('rsskuResults'); if(el) el.innerHTML=rsskuResultsHtml(); return; }
-  if(k==='q'){ rsskuQ=v; clearTimeout(window._rsskuT); window._rsskuT=setTimeout(function(){ const el=document.getElementById('rsskuResults'); if(el) el.innerHTML=rsskuResultsHtml(); }, 280); }
 }
 function syncCfg(){ return { url:localStorage.getItem('mwd_sync_url')||'', sec:localStorage.getItem('mwd_sync_secret')||'' }; }
 function _syncAutoSave(){ var u=document.getElementById('syncUrl'), s=document.getElementById('syncSecret'); if(u&&u.value.trim()) localStorage.setItem('mwd_sync_url',u.value.trim()); if(s) localStorage.setItem('mwd_sync_secret',s.value.trim()); }
