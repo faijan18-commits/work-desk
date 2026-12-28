@@ -17,6 +17,7 @@ function _props(){ return PropertiesService.getScriptProperties(); }
 /* ========== A) INSTANT TRIGGER ==========
    Add a time-driven trigger on checkAndPing (every 1 minute).          */
 function checkAndPing(){
+  try{
   var p = _props(), token = p.getProperty('GH_TOKEN');
   if(!token){ Logger.log('Set GH_TOKEN in Script Properties first.'); return; }
   var last = Number(p.getProperty('LAST_PING_TS') || 0), newest = last;
@@ -38,6 +39,7 @@ function checkAndPing(){
   } else {
     Logger.log('No new data mail.');
   }
+  }catch(e){ Logger.log('checkAndPing transient error, skipped (will retry next run): '+e); }
 }
 
 /* ========== B) SYNC ENDPOINT ==========
