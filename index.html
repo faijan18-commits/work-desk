@@ -1202,7 +1202,9 @@ function primeRsCard(r){
   const dates=_primeData.dates||[]; const fmtDay=s=>s.slice(6,8)+'/'+s.slice(4,6);
   const open=primeOpen===r.code;
   const mine=MY_RS[r.code]?'<span style="background:#e5edff;color:#1d4ed8;font-size:10px;font-weight:700;padding:2px 6px;border-radius:5px;margin-right:5px">MINE</span>':'';
-  const info=_rsInfo(r.code); const ffline=info&&info.ff?' \u00b7 FF: '+esc(info.ff):'';
+  const info=_rsInfo(r.code);
+  let ffnames=[]; if(info&&info.ff) ffnames=Array.from(new Set(info.ff.map(x=>x[2]).filter(Boolean)));
+  const ffline=ffnames.length?' \u00b7 FF: '+esc(ffnames.slice(0,2).join(', '))+(ffnames.length>2?' +'+(ffnames.length-2):''):'';
   const ld=primeLastDay(r); const lastbadge=ld?'<div class="quiet" style="font-size:11px">last '+fmtDay(ld[0])+': \u20b9'+fmtL2(ld[1])+'L</div>':'';
   let det='';
   if(open){
@@ -1221,6 +1223,14 @@ function primeRsCard(r){
           +sk.map(function(sx){ const dvv=sx.length>3?sx[3]:0; const lc=hd?'<td class="b" style="color:'+(dvv<0?'#b91c1c':(dvv>0?'#047857':'#94a3b8'))+'">'+(dvv?fmtL2(dvv):'\u00b7')+'</td>':''; return '<tr><td class="l">'+esc(sx[0])+'<div class="quiet" style="font-size:11px">qty '+sx[2]+'</div></td><td class="b">'+fmtL2(sx[1])+'</td>'+lc+'</tr>'; }).join('')
           +'</tbody></table></div>'+(rr.sk.length>400?'<p class="quiet" style="text-align:center">Top 400 of '+rr.sk.length+' SKUs</p>':'');
       } else { det+='<p class="quiet" style="text-align:center;margin:8px 0 0">No SKU-level primary for this RS in the MT-Retails pivot.</p>'; }
+    }
+    if(info && info.ff && info.ff.filter(x=>x[2]).length){
+      const moc=(_rsbase&&_rsbase.moc)?_rsbase.moc:'';
+      let fr=info.ff.filter(x=>x[2]).slice().sort(function(a,b){ return b[4]-a[4]; });
+      det+='<p class="quiet" style="margin:10px 2px 4px;font-size:11px">Who covers this RS \u2014 FF \u00d7 category (primary ACH from Secondary Tracker'+(moc?', '+esc(moc):'')+')</p>';
+      det+='<div class="card" style="padding:0;overflow:hidden"><table class="atpt"><colgroup><col><col class="num"></colgroup><thead><tr><th class="l">FF \u00b7 PLG \u00b7 Ch</th><th>ACH \u20b9L</th></tr></thead><tbody>'
+        +fr.map(function(x){ return '<tr><td class="l">'+esc(x[2])+'<div class="quiet" style="font-size:11px">'+esc(x[0])+' \u00b7 '+esc(x[1])+'</div></td><td class="b">'+fmtL2(x[4])+'</td></tr>'; }).join('')
+        +'</tbody></table></div>';
     }
   }
   return '<div class="card tap" onclick="primeSet(\'open\',\''+r.code+'\')"><div style="display:flex;justify-content:space-between;gap:8px"><div style="flex:1;min-width:0"><p class="ttl" style="margin:0">'+mine+esc(r.name)+'</p><p class="sub" style="margin:2px 0 0">'+esc(r.code)+' \u00b7 '+esc(r.town||r.cl)+ffline+'</p></div><div style="text-align:right;white-space:nowrap"><p class="ttl" style="margin:0">\u20b9'+fmtL2(r.tot)+'L</p>'+lastbadge+'<p class="quiet" style="margin:0;font-size:11px">'+(open?'close \u25b2':'details \u25bc')+'</p></div></div>'+det+'</div>';
@@ -1265,26 +1275,56 @@ function primeResultsHtml(){
     if(capped) out+='<p class="quiet" style="text-align:center">Top 100 by primary \u2014 search for any distributor.</p>';
     return out;
   }
-  // By Area / By FF
-  if(!_rsbase || !_rsbase.map) return '<div class="card"><p class="sub">Area / FF map not available yet \u2014 forward the Secondary Tracker; it builds within ~15 min.</p></div>';
-  const field = primeMode==='area'?'a':'ff';
-  const groups={};
-  rows.forEach(function(r){ const info=_rsInfo(r.code); const key=(info&&info[field])?info[field]:'Unassigned'; const g=groups[key]||(groups[key]={tot:0,last:0,rs:[]}); g.tot+=r.tot; const ld=primeLastDay(r); g.last+=ld?ld[1]:0; g.rs.push(r); });
-  let glist=Object.keys(groups).map(k=>({name:k,tot:Math.round(groups[k].tot*100)/100,last:Math.round(groups[k].last*100)/100,rs:groups[k].rs}));
+  // By Area (group primary-report rows by area)
+  if(primeMode==='area'){
+    if(!_rsbase || !_rsbase.map) return '<div class="card"><p class="sub">Area map not available yet \u2014 forward the Secondary Tracker; it builds within ~15 min.</p></div>';
+    const groups={};
+    rows.forEach(function(r){ const info=_rsInfo(r.code); const key=(info&&info.a)?info.a:'Unassigned'; const g=groups[key]||(groups[key]={tot:0,last:0,rs:[]}); g.tot+=r.tot; const ld=primeLastDay(r); g.last+=ld?ld[1]:0; g.rs.push(r); });
+    let glist=Object.keys(groups).map(k=>({name:k,tot:Math.round(groups[k].tot*100)/100,last:Math.round(groups[k].last*100)/100,rs:groups[k].rs}));
+    if(primeScope==='all' && primeQ){ const q=primeQ.toLowerCase(); glist=glist.filter(g=>g.name.toLowerCase().includes(q)); }
+    glist.sort(function(a,b){ const va=primeSortF==='last'?a.last:a.tot, vb=primeSortF==='last'?b.last:b.tot; return primeSortDir==='asc'?(va-vb):(vb-va); });
+    if(!glist.length) return '<div class="card"><p class="sub">Nothing to show.</p></div>';
+    window._primeGroupNames=glist.map(g=>g.name);
+    return glist.map(function(g,gi){
+      const open=primeGroupOpen===g.name;
+      let head='<div class="card tap" onclick="primeSet(\'group\','+gi+')"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div style="flex:1;min-width:0"><p class="ttl" style="margin:0">'+esc(g.name)+'</p><p class="sub" style="margin:2px 0 0">Area \u00b7 '+g.rs.length+' RS</p></div><div style="text-align:right;white-space:nowrap"><p class="ttl" style="margin:0">\u20b9'+fmtL2(g.tot)+'L</p><div class="quiet" style="font-size:11px">last \u20b9'+fmtL2(g.last)+'L</div><p class="quiet" style="margin:0;font-size:11px">'+(open?'close \u25b2':'RS \u25bc')+'</p></div></div></div>';
+      if(open){ let rs=g.rs.slice(); primeSortRows(rs); head+='<div style="margin:0 0 4px 10px;border-left:2px solid var(--line);padding-left:8px">'+rs.map(primeRsCard).join('')+'</div>'; }
+      return head;
+    }).join('');
+  }
+  // By FF (from Secondary Tracker RS BASE: FF x RS x PLG x channel, primary ACH)
+  if(!_rsbase || !_rsbase.map) return '<div class="card"><p class="sub">FF map not available yet \u2014 forward the Secondary Tracker; it builds within ~15 min.</p></div>';
+  const mineScope=primeScope==='mine';
+  const ffmap={};
+  Object.keys(_rsbase.map).forEach(function(rc){
+    if(mineScope && !MY_RS[rc]) return;
+    const e=_rsbase.map[rc];
+    (e.ff||[]).forEach(function(x){ const ff=x[2]; if(!ff) return; const g=ffmap[ff]||(ffmap[ff]={ach:0,tgt:0,rows:[]}); g.ach+=x[4]; g.tgt+=x[3]; g.rows.push([e.nm||rc, rc, x[0], x[1], x[4]]); });
+  });
+  let glist=Object.keys(ffmap).map(k=>({name:k,ach:Math.round(ffmap[k].ach*100)/100,tgt:Math.round(ffmap[k].tgt*100)/100,rows:ffmap[k].rows}));
   if(primeScope==='all' && primeQ){ const q=primeQ.toLowerCase(); glist=glist.filter(g=>g.name.toLowerCase().includes(q)); }
-  glist.sort(function(a,b){ const va=primeSortF==='last'?a.last:a.tot, vb=primeSortF==='last'?b.last:b.tot; return primeSortDir==='asc'?(va-vb):(vb-va); });
-  const capped = primeScope==='all' && !primeQ && glist.length>120; if(capped) glist=glist.slice(0,120);
+  glist.sort(function(a,b){ return primeSortDir==='asc'?(a.ach-b.ach):(b.ach-a.ach); });
+  const cappedF=primeScope==='all'&&!primeQ&&glist.length>120; if(cappedF) glist=glist.slice(0,120);
   if(!glist.length) return '<div class="card"><p class="sub">Nothing to show.</p></div>';
   window._primeGroupNames=glist.map(g=>g.name);
-  let out=glist.map(function(g,gi){
+  const moc=(_rsbase&&_rsbase.moc)?_rsbase.moc:'';
+  let out='<p class="quiet" style="font-size:11px;margin:0 2px 8px">Primary per FF \u2014 from Secondary Tracker'+(moc?' ('+esc(moc)+')':'')+'. Each RS is split across FFs by category \u00d7 channel, so one RS appears under several FFs.</p>';
+  out+=glist.map(function(g,gi){
     const open=primeGroupOpen===g.name;
-    const lab=primeMode==='area'?'Area':'FF';
-    let head='<div class="card tap" onclick="primeSet(\'group\','+gi+')"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div style="flex:1;min-width:0"><p class="ttl" style="margin:0">'+esc(g.name)+'</p><p class="sub" style="margin:2px 0 0">'+lab+' \u00b7 '+g.rs.length+' RS</p></div><div style="text-align:right;white-space:nowrap"><p class="ttl" style="margin:0">\u20b9'+fmtL2(g.tot)+'L</p><div class="quiet" style="font-size:11px">last \u20b9'+fmtL2(g.last)+'L</div><p class="quiet" style="margin:0;font-size:11px">'+(open?'close \u25b2':'RS \u25bc')+'</p></div></div></div>';
-    if(open){ let rs=g.rs.slice(); primeSortRows(rs); head+='<div style="margin:0 0 4px 10px;border-left:2px solid var(--line);padding-left:8px">'+rs.map(primeRsCard).join('')+'</div>'; }
+    const pct=g.tgt>0?Math.round(g.ach/g.tgt*100):0;
+    const meb=(g.name==='Faijan Mavadiya')?'<span style="background:#dcfce7;color:#047857;font-size:10px;font-weight:700;padding:2px 6px;border-radius:5px;margin-right:5px">ME</span>':'';
+    let head='<div class="card tap" onclick="primeSet(\'group\','+gi+')"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div style="flex:1;min-width:0"><p class="ttl" style="margin:0">'+meb+esc(g.name)+'</p><p class="sub" style="margin:2px 0 0">'+g.rows.length+' RS\u00d7cat \u00b7 tgt \u20b9'+fmtL2(g.tgt)+'L</p></div><div style="text-align:right;white-space:nowrap"><p class="ttl" style="margin:0">\u20b9'+fmtL2(g.ach)+'L</p><div class="quiet" style="font-size:11px">'+pct+'% ach</div><p class="quiet" style="margin:0;font-size:11px">'+(open?'close \u25b2':'detail \u25bc')+'</p></div></div></div>';
+    if(open){
+      let rws=g.rows.slice().sort(function(a,b){ return b[4]-a[4]; });
+      head+='<div style="margin:0 0 4px 10px;border-left:2px solid var(--line);padding-left:8px"><div class="card" style="padding:0;overflow:hidden"><table class="atpt"><colgroup><col><col class="num"></colgroup><thead><tr><th class="l">RS \u00b7 PLG \u00b7 Ch</th><th>ACH \u20b9L</th></tr></thead><tbody>'
+        +rws.map(function(x){ return '<tr><td class="l">'+esc(x[0])+'<div class="quiet" style="font-size:11px">'+esc(x[2])+' \u00b7 '+esc(x[3])+'</div></td><td class="b">'+fmtL2(x[4])+'</td></tr>'; }).join('')
+        +'</tbody></table></div></div>';
+    }
     return head;
   }).join('');
-  if(capped) out+='<p class="quiet" style="text-align:center">Top 120 \u2014 search to narrow.</p>';
+  if(cappedF) out+='<p class="quiet" style="text-align:center">Top 120 \u2014 search to narrow.</p>';
   return out;
+
 }
 function primeSet(k,v){
   if(k==='mode'){ primeMode=v; primeOpen=''; primeGroupOpen=''; if(v==='sku') ensureRssku(); renderPrimary(); return; }
@@ -1731,7 +1771,7 @@ function renderGuide(){
   // What's new
   h+=gSec('🆕 What\u2019s new (latest first)',
     b('27 Dec 2026')
-    +p('\u2022 <b>Month roll-over fixed</b> \u2014 once a month\u2019s FINAL secondary tracker arrives, that month moves to the <b>(final)</b> chip and the <b>new month becomes current</b> (shows a \u201cnot started yet\u201d note until its first tracker lands). Applies to Secondary & MIS.<br>\u2022 <b>History now rebuilds in the cloud</b> every run \u2014 a month shows up in History (by month & by person) as soon as its final tracker is in. Dec 2026 now included.<br>\u2022 Depot ATP: search keyboard no longer flips back to letters while typing numbers; table now fits the screen (no sideways scroll) and shows the material code.<br>\u2022 New <b>Force cloud refresh</b> button (More \u2192 Live data) \u2014 one tap rebuilds from the latest mails, waits for the cloud (shows \u201cBuilding\u2026\u201d), then auto-pulls the fresh data. No need to tap twice.<br>\u2022 ATP tab tidied: updated time now sits beside the depot buttons, and SKUs / ATP / Transit are three small boxes on one line.<br>\u2022 <b>Lighter app:</b> Secondary & MIS now show only the <b>current + last month</b> (older months live in History). Removed the duplicate \u201cHistory & performance\u201d card from More \u2014 History is still one tap away via the <b>SGSA \u2192 History</b> chip.<br>\u2022 New <b>Primary by RS \u00d7 SKU</b> (More) \u2014 which RS bought which SKU for how much value (\u20b9 lacs); search by RS, or by SKU to see who bought it.<br>\u2022 <b>Primary is now one tab</b> (By RS / By SKU / Categories) \u2014 the day-by-day view is vertical (no sideways scroll), each RS shows Total + last day, and expanding an RS shows its SKUs too. Tap <b>Total/Last</b> to sort high\u2194low.<br>\u2022 New <b>By Area</b> and <b>By FF</b> views in Primary \u2014 group your RS by area or salesman (from the Secondary Tracker), tap a group to drill into its RS. Each RS now shows its <b>FF</b>.')
+    +p('\u2022 <b>Month roll-over fixed</b> \u2014 once a month\u2019s FINAL secondary tracker arrives, that month moves to the <b>(final)</b> chip and the <b>new month becomes current</b> (shows a \u201cnot started yet\u201d note until its first tracker lands). Applies to Secondary & MIS.<br>\u2022 <b>History now rebuilds in the cloud</b> every run \u2014 a month shows up in History (by month & by person) as soon as its final tracker is in. Dec 2026 now included.<br>\u2022 Depot ATP: search keyboard no longer flips back to letters while typing numbers; table now fits the screen (no sideways scroll) and shows the material code.<br>\u2022 New <b>Force cloud refresh</b> button (More \u2192 Live data) \u2014 one tap rebuilds from the latest mails, waits for the cloud (shows \u201cBuilding\u2026\u201d), then auto-pulls the fresh data. No need to tap twice.<br>\u2022 ATP tab tidied: updated time now sits beside the depot buttons, and SKUs / ATP / Transit are three small boxes on one line.<br>\u2022 <b>Lighter app:</b> Secondary & MIS now show only the <b>current + last month</b> (older months live in History). Removed the duplicate \u201cHistory & performance\u201d card from More \u2014 History is still one tap away via the <b>SGSA \u2192 History</b> chip.<br>\u2022 New <b>Primary by RS \u00d7 SKU</b> (More) \u2014 which RS bought which SKU for how much value (\u20b9 lacs); search by RS, or by SKU to see who bought it.<br>\u2022 <b>Primary is now one tab</b> (By RS / By SKU / Categories) \u2014 the day-by-day view is vertical (no sideways scroll), each RS shows Total + last day, and expanding an RS shows its SKUs too. Tap <b>Total/Last</b> to sort high\u2194low.<br>\u2022 New <b>By Area</b> and <b>By FF</b> views in Primary \u2014 group your RS by area or salesman. <b>By FF</b> now correctly shows that each RS is served by <b>multiple FFs split by category \u00d7 channel</b> (primary ACH from the Secondary Tracker, matching the SGSA tab); every expanded RS has a \u201cWho covers this RS\u201d FF\u00d7category table.')
     +b('26 Dec 2026')
     +p('\u2022 <b>Depot stock (ATP)</b> simplified \u2014 table now shows just <b>ATP</b> (what\u2019s available to order) and <b>Transit</b>; sorted by highest ATP. Depot picker shows <b>VABH first, then ABDH</b>, and each row now shows its <b>material code</b> (to tell apart the same pack under two codes).<br>\u2022 Cloud build now <b>auto-retries the save</b> so overlapping builds no longer send GitHub \u201cfailed\u201d emails.')
     +b('25 Dec 2026')
@@ -1814,7 +1854,9 @@ function renderGuide(){
     p('Primary (company \u2192 distributor) for the running MOC \u2014 one tab, three modes. Your own RS are tagged <b>MINE</b>. Values in \u20b9 lakhs.')
     +b('How it updates')+p('Forward the <b>Primary Reports</b> from Outlook to faijan.labs (filename has \u201cPrimary\u201d). Built in the cloud, in the app within ~15 min.')
     +b('By RS')+p('Toggle <b>My RS / All RS</b> (search any distributor; top 100 shown until you search). Each card shows the <b>MOC total</b> and the <b>last day</b> bought. Tap a distributor to expand: a <b>day-by-day</b> list (newest first, no sideways scroll) and the full <b>SKU breakdown</b> (Total + Last side by side).')
-    +b('By Area / By FF')+p('Group the same primary by <b>Area</b> or by <b>FF (salesman)</b>, read from your Secondary Tracker\u2019s RS BASE. Tap a group (+) to see its RS, tap an RS for its days + SKUs. Each RS row also shows its FF. Your 5 RS map to your team: Dhruva\u2192Akash, Monolistic\u2192Gopalkumar, Khemani\u2192Jeetender, Confiance\u2192Dip, Om\u2192you.')
+    +b('By Area')+p('Group the primary by <b>Area</b> (SGSA, PTSA, CGSA\u2026, from your Secondary Tracker). Tap an area (+) to see its RS, tap an RS for its days + SKUs. All your RS sit in SGSA, so Area mainly helps on the All-RS view.')
+    +b('By FF (salesman)')+p('One RS is handled by <b>several FFs split by category \u00d7 channel</b> (e.g. at Om you do PP-DC, Gopalkumar does DETS/FNB/HFD-DC, Vipul does OFM). <b>By FF</b> groups the primary <b>ACH</b> by salesman (from the Secondary Tracker\u2019s RS BASE \u2014 the same numbers as the SGSA tab); tap an FF to see their RS \u00d7 PLG \u00d7 channel. Inside any RS you expand (any mode) there\u2019s a <b>\u201cWho covers this RS\u201d</b> table listing every FF and the category they run.')
+    +p('<i>Note:</i> FF primary comes from the Secondary Tracker (its MOC is shown), so it won\u2019t tie to the Primary-report RS totals \u2014 different source and, during a month change, different month.')
     +b('By SKU \u2014 who bought it')+p('Search a SKU (name or code) to see <b>every RS that bought it</b> and for how much \u2014 for cross-RS / infiltration spotting.')
     +b('Sort')+p('Tap <b>Total</b> or <b>Last</b> to sort; tap again to flip high\u2194low. It sorts the RS list, the SKUs inside, and the By-SKU results. \u201cLast\u201d = the most recent day (RS level) or what was bought since the previous update (SKU level; green = new buying, red = correction).')
     +p('<i>Note:</i> the headline total is the full day-level primary; the SKU breakdown is HUL\u2019s MT-Retails cut and can read ~1% under it. SKU detail loads on demand (big file), so the first expand takes a moment.'));
