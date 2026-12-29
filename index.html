@@ -1840,6 +1840,64 @@ function qocMonthsBar(curMoc, archMonths, sel){
 
 /* ===================== KPIs & KEYNOTE ===================== */
 let _kpiAll=[], _kpiBody='kpisBody';
+/* ===== Live KPI scorecard — Small Town DC FF (2027 keynote grid) ===== */
+const KPI_GRID={
+  PRP:{sub:'monthly',items:[
+    {k:'MGP',w:40,src:'sales',slabs:[[97,3],[100,4],[103,5]]},
+    {k:'TA',w:30,src:'ta',slabs:[[65,3],[70,4],[80,5]]},
+    {k:'S2B (HUL)',alt:'or Channel Visi',w:30,src:'s2b',slabs:[[60,3],[70,4],[75,5]]}
+  ]},
+  QPB:{sub:'quarterly',items:[
+    {k:'QGP',w:60,src:'sales',slabs:[[97,3],[100,4],[103,5]]},
+    {k:'MD TA',w:40,src:'md_ta',slabs:[[55,3],[60,4],[70,5]]}
+  ]},
+  WPG:{sub:'quarterly',items:[
+    {k:'QGP',w:40,src:'sales',slabs:[[97,3],[100,4],[103,5]]},
+    {k:'TA',w:20,src:'ta',slabs:[[65,3],[70,4],[80,5]]},
+    {k:'S2B (HUL)',alt:'or Channel WOA',w:20,src:'s2b',slabs:[[60,3],[70,4],[75,5]]},
+    {k:'Launch',w:20,src:'launch',slabs:[[65,4],[75,5]]}
+  ]}
+};
+function kpiAch(qd,src){
+  if(!qd) return null;
+  const blk=k=>{ const b=(qd.blocks||[]).find(x=>x.key===k); return (b&&b.total&&b.total.t_p!=null)?b.total.t_p:null; };
+  if(src==='sales') return blk('sales');
+  if(src==='ta') return blk('ta');
+  if(src==='md_ta') return blk('md_ta');
+  if(src==='launch') return blk('launch_iq');
+  if(src==='s2b'){ const e=qd.eco_s2b; return (e&&e.total)?(e.total.s2b_p!=null?e.total.s2b_p:(e.total.s2d_p!=null?e.total.s2d_p:null)):null; }
+  return null;
+}
+function kpiScore(ach,slabs){ if(ach==null) return null; let sc=0; slabs.forEach(s=>{ if(ach>=s[0]) sc=s[1]; }); return sc; }
+function kpiScorecardHtml(qd){
+  let h='<div class="card" style="background:linear-gradient(135deg,#0e7a4f,#0a5c3b);border:none;color:#fff">'
+    +'<p class="ttl" style="color:#fff">Live KPI Scorecard</p>'
+    +'<p class="sub" style="color:rgba(255,255,255,.85)">Small Town \u00b7 DC FF'+(qd&&qd.moc?(' \u00b7 MOC '+esc(qd.moc)):'')+' \u00b7 from your live QOC achievement</p></div>';
+  if(!qd){ h+='<div class="card"><p class="ttl">Scorecard needs QOC</p><p class="sub">Unlock on the SGSA tab and let your QOC sync \u2014 the scorecard reads your live QOC target-vs-achievement.</p></div>'; return h; }
+  ['PRP','QPB','WPG'].forEach(function(bk){
+    const b=KPI_GRID[bk]; let scoreSum=0, tracked=0;
+    const rows=b.items.map(function(it){
+      const ach=kpiAch(qd,it.src), sc=kpiScore(ach,it.slabs);
+      if(sc!=null){ scoreSum+=it.w*sc/100; tracked+=it.w; }
+      const slabTxt=it.slabs.map(s=>s[0]+'%').join(' / ');
+      const col = sc===5?'#0e9f6e':sc===4?'#1f6fe0':sc===3?'#d98a00':'#b91c1c';
+      const achTxt = ach==null?'\u2014':(ach+'%');
+      const scoreTxt = ach==null?'<span class="quiet" style="font-size:10px">feed later</span>':(sc?('\u2192 '+sc):'<span style="color:#b91c1c">miss</span>');
+      return '<div style="display:grid;grid-template-columns:1fr auto auto;gap:3px 10px;align-items:center;padding:7px 2px;border-top:1px solid var(--line)">'
+        +'<div style="min-width:0"><b style="font-size:12.5px">'+esc(it.k)+'</b> <span class="quiet" style="font-size:10px">'+it.w+'%'+(it.alt?' \u00b7 '+esc(it.alt):'')+'</span><div class="quiet" style="font-size:10px">slabs '+slabTxt+'</div></div>'
+        +'<div style="text-align:right;font-weight:700;color:'+(ach==null?'#999':col)+'">'+achTxt+'</div>'
+        +'<div style="text-align:right;font-weight:800;min-width:40px;color:'+col+'">'+scoreTxt+'</div></div>';
+    }).join('');
+    const pct=Math.round(scoreSum/5*100);
+    h+='<div class="card" style="padding:0;overflow:hidden">'
+      +'<div style="padding:11px 12px;display:flex;justify-content:space-between;align-items:center"><div><b>'+bk+'</b> <span class="quiet" style="font-size:11px">\u00b7 '+b.sub+'</span></div>'
+      +'<div style="text-align:right"><b style="font-size:16px;color:'+(pct>=80?'#0e9f6e':pct>=60?'#d98a00':'#b91c1c')+'">'+scoreSum.toFixed(1)+'</b><span class="quiet"> / 5</span></div></div>'
+      +'<div style="height:8px;background:#eef0f4;border-radius:6px;overflow:hidden;margin:0 12px"><span style="display:block;height:100%;width:'+pct+'%;background:'+(pct>=80?'#0e9f6e':pct>=60?'#d98a00':'#e02424')+'"></span></div>'
+      +'<div style="padding:2px 12px 10px">'+rows+(tracked<100?'<p class="quiet" style="font-size:10px;margin:6px 0 0">Scored on '+tracked+'% of weight; '+(100-tracked)+'% awaiting a feed (counts as 0 for now).</p>':'')+'</div></div>';
+  });
+  h+='<p class="quiet" style="padding:4px 2px;font-size:10.5px">Score per KPI = 3 / 4 / 5 by slab (below lowest slab = miss). PRP is monthly; QPB &amp; WPG are quarterly \u2014 shown from the current MOC\u2019s QOC until quarter-to-date totals are added. S2B is your live metric; the Channel Visi / WOA alternative needs its own feed.</p>';
+  return h;
+}
 async function renderKpis(bodyId){
   if(bodyId) _kpiBody=bodyId;
   const body=document.getElementById(_kpiBody)||document.getElementById('kpisBody'); if(!body) return;
@@ -1852,7 +1910,12 @@ async function renderKpis(bodyId){
       else locked=true; } }catch(e){}
   const manual=(DB.kpiImages||[]).map((im,i)=>({name:im.name,data:im.data,src:'manual',mi:i}));
   _kpiAll=cloud.concat(manual);
-  let h='<div class="card"><p class="sub" style="margin-top:0">Your KPI keynote pictures. Best way to add or update: <b>email the keynote PDF(s) or images to faijan.labs with \u201cKPI\u201d in the subject</b> \u2014 they appear here on <b>all your devices</b> within ~15 min, encrypted. (Or upload one just on this phone.)</p>'
+  // live scorecard from QOC (cloud if unlocked, else manual upload)
+  let qd=null;
+  if(key){ try{ const r=await fetch('qoc.enc?t='+Date.now(),{cache:'no-store'}); if(r.ok){ qd=JSON.parse(await decryptEnc(await r.json(),key)); } }catch(e){} }
+  if(!qd && DB.qocManual) qd=DB.qocManual;
+  let h=kpiScorecardHtml(qd)+'<h2 class="sec">KPI keynote pictures</h2>';
+  h+='<div class="card"><p class="sub" style="margin-top:0">Your KPI keynote pictures. Best way to add or update: <b>email the keynote PDF(s) or images to faijan.labs with \u201cKPI\u201d in the subject</b> \u2014 they appear here on <b>all your devices</b> within ~15 min, encrypted. (Or upload one just on this phone.)</p>'
     +'<div class="rowbtns"><button class="btn btn-line btn-sm" onclick="renderKpis()">\u21bb Refresh</button><button class="btn btn-line btn-sm" onclick="document.getElementById(\'kpiFile\').click()">\u2b06 Upload (this device)</button></div>'
     +'<input type="file" id="kpiFile" accept="image/*" multiple style="display:none" onchange="kpiUpload(event)"></div>';
   if(locked && !_kpiAll.length){ h+='<div class="card"><p class="ttl">KPIs locked</p><p class="sub">Enter your data password (SGSA tab \u2192 unlock) to see your emailed KPI pictures.</p></div>'; }
