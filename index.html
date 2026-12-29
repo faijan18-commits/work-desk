@@ -1136,10 +1136,10 @@ function atpResultsHtml(){
       +'<div class="quiet" style="font-size:11px">'+(multi?('<b>'+g.mats.length+' material codes</b>'):('<b>'+esc(g.mats[0].mat)+'</b>'))+(g.cat?' \u00b7 '+esc(g.cat):'')+'</div></div>'
       +'<div style="text-align:right;white-space:nowrap"><b style="color:'+atpc+'">'+g.atp+'</b><div class="quiet" style="font-size:11px">Tr '+g.intr+'</div></div></div>';
     if(multi){
-      card+='<div style="margin:8px -10px -10px;border-top:1px solid var(--line)"><table class="atpt"><colgroup><col><col class="num"><col class="num"></colgroup>'
-        +'<thead><tr><th class="l">Material code</th><th>ATP</th><th>Transit</th></tr></thead><tbody>'
-        +g.mats.map(function(m){ return '<tr><td class="l">'+esc(m.mat)+'</td><td class="b" style="color:'+(m.atp<=0?'#b91c1c':'inherit')+'">'+m.atp+'</td><td>'+m.intr+'</td></tr>'; }).join('')
-        +'</tbody></table></div>';
+      card+='<div style="margin-top:8px;border-top:1px solid var(--line);padding-top:6px;display:grid;grid-template-columns:1fr auto auto;gap:5px 14px;align-items:center;font-size:12px">'
+        +'<div class="quiet" style="font-size:10px;letter-spacing:.3px">MATERIAL</div><div class="quiet" style="font-size:10px;text-align:right">ATP</div><div class="quiet" style="font-size:10px;text-align:right">TRANSIT</div>'
+        +g.mats.map(function(m){ return '<div style="font-weight:600">'+esc(m.mat)+'</div><div style="text-align:right;font-weight:700;color:'+(m.atp<=0?'#b91c1c':'inherit')+'">'+m.atp+'</div><div style="text-align:right">'+m.intr+'</div>'; }).join('')
+        +'</div>';
     }
     return card;
   }).join('');
