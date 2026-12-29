@@ -126,7 +126,12 @@ def gather(M, days=45):
     ride in one 'RSSM' email.
     """
     since=(datetime.date.today()-datetime.timedelta(days=days)).strftime("%d-%b-%Y")
-    typ,data=M.uid("SEARCH",None,f'(SINCE {since})'); uids=data[0].split() if typ=="OK" else []
+    # Narrow to likely messages by subject so we don't fetch the whole (large) mailbox.
+    crit='(SINCE %s (OR SUBJECT "RSSM" (OR SUBJECT "Earning" SUBJECT "BEP")))' % since
+    typ,data=M.uid("SEARCH",None,crit)
+    uids=data[0].split() if (typ=="OK" and data and data[0]) else []
+    if not uids:  # fallback: broad scan if the subject narrowing found nothing
+        typ,data=M.uid("SEARCH",None,f'(SINCE {since})'); uids=data[0].split() if typ=="OK" else []
     found={}
     for uid in reversed(uids):
         typ,data=M.uid("FETCH",uid,"(RFC822)")
