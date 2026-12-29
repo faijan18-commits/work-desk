@@ -100,6 +100,14 @@ jobs:
           DATA_KEY: ${{ secrets.DATA_KEY }}
         run: python scripts/update_rsbase.py
 
+      - name: Build RSSM (salesman BEP/ETE earnings)
+        continue-on-error: true
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          DATA_KEY: ${{ secrets.DATA_KEY }}
+        run: python scripts/update_rssm.py
+
       - name: Build Primary RS x SKU (value)
         continue-on-error: true
         env:

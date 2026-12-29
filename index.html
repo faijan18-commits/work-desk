@@ -400,7 +400,7 @@
   <button data-view="todo" onclick="go('todo')"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 1.6-2M4 12l1 1 1.6-2M4 18l1 1 1.6-2"/></svg>To-Do</button>
   <button data-view="targets" onclick="go('targets')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".6" fill="currentColor"/></svg>KPI</button>
   <button data-view="prospects" onclick="go('prospects')"><svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>Prospects</button>
-  <button data-view="team" onclick="go('team')"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-3-3.87M7 21v-2a4 4 0 0 1 3-3.87"/><circle cx="9" cy="7" r="3"/><circle cx="16" cy="8" r="2.5"/></svg>Team</button>
+  <button data-view="team" onclick="go('team')"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-3-3.87M7 21v-2a4 4 0 0 1 3-3.87"/><circle cx="9" cy="7" r="3"/><circle cx="16" cy="8" r="2.5"/></svg>RSSM</button>
   <button data-view="sgsa" onclick="go('sgsa')"><svg viewBox="0 0 24 24"><path d="M4 20V11M10 20V4M16 20v-6M3 20h18"/></svg>SGSA</button>
   <button data-view="more" onclick="go('more')"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>More</button>
 </nav>
@@ -890,17 +890,67 @@ function markVisited(id){
    ============================================================ */
 function stars(n){ n=Math.max(0,Math.min(5,parseInt(n)||0)); let s='';
   for(let i=1;i<=5;i++) s+=`<span class="${i<=n?'star-on':'star-off'}">★</span>`; return `<span class="stars">${s}</span>`; }
-function renderTeam(){
-  const chips=['All','Work today','Top (4★+)','Needs work (≤2★)'];
-  document.getElementById('teamChips').innerHTML = chips.map(c=>
-    `<button class="${filter.team===c?'on':''}" onclick="setFilter('team','${c}')">${c}</button>`).join('');
+let rssmSub='earn', rssmRS='', rssmQ='', _rssmData=null;
+function rssmSetSub(s){ rssmSub=s; render(); }
+function rssmSet(k,v){
+  if(k==='rs'){ rssmRS=v; const b=document.getElementById('teamBody'); if(b) b.innerHTML=rssmEarnHtml(); }
+  if(k==='q'){ rssmQ=v; clearTimeout(window._rssmT); window._rssmT=setTimeout(function(){ const el=document.getElementById('rssmResults'); if(el) el.innerHTML=rssmResultsHtml(); },200); }
+}
+function _inr(v){ return '\u20b9'+Math.round(v||0).toLocaleString('en-IN'); }
+function rssmResultsHtml(){
+  const rs=_rssmData.rs[rssmRS]; if(!rs) return '';
+  let sm=rs.sm.slice();
+  const q=(rssmQ||'').toLowerCase();
+  if(q) sm=sm.filter(s=>((s.nm+' '+s.emp+' '+s.ch).toLowerCase().includes(q)));
+  const tb=sm.reduce((a,s)=>a+s.be,0), te=sm.reduce((a,s)=>a+s.ee,0);
+  let h='<div class="tiles tiles3"><div class="tile accent"><div class="n">'+sm.length+'</div><div class="l">Salesmen</div></div>'
+    +'<div class="tile"><div class="n" style="font-size:15px">'+_inr(tb)+'</div><div class="l">BEP earn</div></div>'
+    +'<div class="tile"><div class="n" style="font-size:15px">'+_inr(te)+'</div><div class="l">ETE earn</div></div></div>';
+  const chBg={DC:'#e8f0fe',HNB:'#fdecef',OFM:'#eafaf0'}, chFg={DC:'#1f4fd6',HNB:'#c0392b',OFM:'#1e8f55'};
+  h+=sm.map(function(s){
+    const ch=s.ch||''; const bg=chBg[ch]||'#eef0f4', fg=chFg[ch]||'#555';
+    const chip=ch?'<span style="background:'+bg+';color:'+fg+';font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px">'+esc(ch)+'</span> ':'';
+    const ba=s.ba<=0?'#b91c1c':'inherit', ea=s.ea<=0?'#b91c1c':'inherit';
+    return '<div class="card" style="padding:10px">'
+      +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">'
+      +'<div style="flex:1;min-width:0"><b style="font-size:13px">'+esc(s.nm)+'</b><div class="quiet" style="font-size:11px;margin-top:2px">'+chip+'<span>'+esc(s.emp)+'</span></div></div>'
+      +'<div style="text-align:right;white-space:nowrap"><b>'+_inr(s.be+s.ee)+'</b><div class="quiet" style="font-size:10px">total earn</div></div></div>'
+      +'<div style="margin-top:8px;border-top:1px solid var(--line);padding-top:6px;display:grid;grid-template-columns:auto 1fr 1fr auto;gap:5px 10px;align-items:center;font-size:12px">'
+      +'<div class="quiet" style="font-weight:700">BEP</div><div>Pub <b>'+s.bp+'</b></div><div>Ach <b style="color:'+ba+'">'+s.ba+'</b></div><div style="text-align:right;font-weight:700">'+_inr(s.be)+'</div>'
+      +'<div class="quiet" style="font-weight:700">ETE</div><div>Pub <b>'+s.ep+'</b></div><div>Ach <b style="color:'+ea+'">'+s.ea+'</b></div><div style="text-align:right;font-weight:700">'+_inr(s.ee)+'</div>'
+      +'</div></div>';
+  }).join('');
+  if(!sm.length) h+='<p class="quiet" style="text-align:center">No salesman matches \u201c'+esc(rssmQ)+'\u201d.</p>';
+  return h;
+}
+function rssmEarnHtml(){
+  const order=_rssmData.order||Object.keys(_rssmData.rs);
+  if(!rssmRS||!_rssmData.rs[rssmRS]) rssmRS=order[0]||'';
+  const rs=_rssmData.rs[rssmRS]||{};
+  let h='<div class="chips" style="padding:0 0 8px">'+order.map(function(c){ const nm=(_rssmData.rs[c]||{}).name||c; return '<button class="'+(c===rssmRS?'on':'')+'" onclick="rssmSet(\'rs\',\''+esc(c)+'\')">'+esc(nm)+'</button>'; }).join('')+'</div>';
+  h+='<p class="quiet" style="margin:0 2px 8px;font-size:11.5px">MOC '+esc(rs.moc||'')+(rs.date?' \u00b7 as of '+esc(rs.date):'')+(_rssmData.updated_at?' \u00b7 synced '+esc(_rssmData.updated_at):'')+'</p>';
+  h+='<input id="rssmQ" placeholder="Search salesman / code" value="'+esc(rssmQ)+'" oninput="rssmSet(\'q\',this.value)" style="margin-bottom:10px">';
+  h+='<div id="rssmResults">'+rssmResultsHtml()+'</div>';
+  return h;
+}
+async function renderTeam(){
+  const chips=document.getElementById('teamChips'), body=document.getElementById('teamBody');
+  chips.innerHTML='<button class="'+(rssmSub==='earn'?'on':'')+'" onclick="rssmSetSub(\'earn\')">\ud83d\udcb0 Earnings</button>'
+    +'<button class="'+(rssmSub==='team'?'on':'')+'" onclick="rssmSetSub(\'team\')">\ud83d\udc65 My team</button>';
+  if(rssmSub==='earn'){
+    const key=localStorage.getItem('mwd_sgsa_key');
+    if(!key){ body.innerHTML=_lockCard('RSSM earnings'); return; }
+    if(!_rssmData){ body.innerHTML='<div class="card"><p class="quiet">Loading earnings\u2026</p></div>';
+      try{ const r=await fetch('rssm.enc?t='+Date.now(),{cache:'no-store'}); if(r.ok) _rssmData=JSON.parse(await decryptEnc(await r.json(),key)); }catch(e){} }
+    if(!_rssmData){ body.innerHTML='<div class="card"><p class="ttl">No earning report yet</p><p class="sub">Forward the LeverEDGE \u201cIQ ETE BEP Earning Report\u201d (one per RS) to faijan.labs \u2014 it appears here within ~15 min of arriving.</p></div>'; return; }
+    body.innerHTML=rssmEarnHtml(); return;
+  }
+  renderTeamList(body);
+}
+function renderTeamList(body){
   let list=DB.team.slice();
-  if(filter.team==='Work today') list=list.filter(t=>t.workToday);
-  else if(filter.team==='Top (4★+)') list=list.filter(t=>num(t.rating)>=4);
-  else if(filter.team==='Needs work (≤2★)') list=list.filter(t=>num(t.rating)>0 && num(t.rating)<=2);
   list.sort((a,b)=>num(b.rating)-num(a.rating));
-  const body=document.getElementById('teamBody');
-  if(!list.length){ body.innerHTML = empty('👥','No team members yet','Add your salesmen. Rate them, note what is good and what needs work, and flag who to work with today.'); return; }
+  if(!list.length){ body.innerHTML = empty('👥','No team members yet','Tap + to add salesmen. Rate them, note what is good and what needs work, and flag who to work with today.'); return; }
   body.innerHTML = list.map(t=>`<div class="card tap" onclick="view('team','${t.id}')">
     <div class="row"><div><p class="ttl">${esc(t.name)}</p>
       <p class="sub">${esc(t.role||'')}${t.beat?' · '+esc(t.beat):''}</p></div>
@@ -1009,7 +1059,7 @@ ov.addEventListener('click',e=>{ if(e.target===ov) closeSheet(); });
 function openAdd(){
   if(cur==='targets'){ setFilter('targets','Other'); formTarget(); }
   else if(cur==='prospects') formProspect();
-  else if(cur==='team') formTeam();
+  else if(cur==='team'){ if(rssmSub==='team') formTeam(); else { rssmSub='team'; render(); } }
   else if(cur==='todo') formTodo();
   else if(cur==='drives') formDrive();
 }
@@ -1753,7 +1803,7 @@ function renderGuide(){
   // What's new
   h+=gSec('🆕 What\u2019s new (latest first)',
     b('29 Dec 2026')
-    +p('\u2022 <b>Force cloud refresh now waits for QOC</b> \u2014 it watches the QOC (and coverage) files too and waits up to ~11 min, so the big QOC build is detected instead of timing out early.<br>\u2022 <b>Secondary now rolls to the new month automatically</b> \u2014 fixed a date-reading bug (4-digit year like 01\u20192027) that was hiding January; Secondary/MIS/History all handle it now.<br>\u2022 <b>Depot stock (ATP) grouped by pack</b> \u2014 one line per pack with total ATP/Transit; if a pack has several <b>material codes</b> they\u2019re stacked beneath, each with its own ATP/Transit.<br>\u2022 Apps Script \u201ccheckAndPing\u201d now ignores transient Google errors, so those failure emails stop.')
+    +p('\u2022 <b>New RSSM tab</b> (was \u201cTeam\u201d) \u2014 an <b>Earnings</b> view showing salesman-wise <b>BEP</b> and <b>ETE</b> published, achievement and \u20b9 earning, per RS (pick Dhruva / Om / Monolistic / Confiance). Your old team list is still there under the <b>My team</b> sub-tab.<br>\u2022 <b>Force cloud refresh now waits for QOC</b> \u2014 it watches the QOC (and coverage) files too and waits up to ~11 min, so the big QOC build is detected instead of timing out early.<br>\u2022 <b>Secondary now rolls to the new month automatically</b> \u2014 fixed a date-reading bug (4-digit year like 01\u20192027) that was hiding January; Secondary/MIS/History all handle it now.<br>\u2022 <b>Depot stock (ATP) grouped by pack</b> \u2014 one line per pack with total ATP/Transit; if a pack has several <b>material codes</b> they\u2019re stacked beneath, each with its own ATP/Transit.<br>\u2022 Apps Script \u201ccheckAndPing\u201d now ignores transient Google errors, so those failure emails stop.')
     +b('27 Dec 2026')
     +p('\u2022 <b>Month roll-over fixed</b> \u2014 once a month\u2019s FINAL secondary tracker arrives, that month moves to the <b>(final)</b> chip and the <b>new month becomes current</b> (shows a \u201cnot started yet\u201d note until its first tracker lands). Applies to Secondary & MIS.<br>\u2022 <b>History now rebuilds in the cloud</b> every run \u2014 a month shows up in History (by month & by person) as soon as its final tracker is in. Dec 2026 now included.<br>\u2022 Depot ATP: search keyboard no longer flips back to letters while typing numbers; table now fits the screen (no sideways scroll) and shows the material code.<br>\u2022 New <b>Force cloud refresh</b> button (More \u2192 Live data) \u2014 one tap rebuilds from the latest mails, waits for the cloud (shows \u201cBuilding\u2026\u201d), then auto-pulls the fresh data. No need to tap twice.<br>\u2022 ATP tab tidied: updated time now sits beside the depot buttons, and SKUs / ATP / Transit are three small boxes on one line.<br>\u2022 <b>Lighter app:</b> Secondary & MIS now show only the <b>current + last month</b> (older months live in History). Removed the duplicate \u201cHistory & performance\u201d card from More \u2014 History is still one tap away via the <b>SGSA \u2192 History</b> chip.<br>\u2022 New <b>Primary by RS \u00d7 SKU</b> (More) \u2014 which RS bought which SKU for how much value (\u20b9 lacs); search by RS, or by SKU to see who bought it.<br>\u2022 <b>Primary is now one tab</b> (By RS / By SKU / Categories) \u2014 the day-by-day view is vertical (no sideways scroll), each RS shows Total + last day, and expanding an RS shows its SKUs too. Tap <b>Total/Last</b> to sort high\u2194low.<br>\u2022 New <b>By Area</b> and <b>By FF</b> views in Primary \u2014 group your RS by area or salesman. <b>By FF</b> now correctly shows that each RS is served by <b>multiple FFs split by category \u00d7 channel</b> (primary ACH from the Secondary Tracker, matching the SGSA tab); every expanded RS opens into <b>Days / SKUs / FFs</b> sub-tabs (not stacked) \u2014 including a \u201cWho covers this RS\u201d FF\u00d7category tab.<br>\u2022 Removed By FF and the FF mapping from the Primary tab (kept By Area); your RS set is now Om, Dhruva, Monolistic, Confiance.')
     +b('26 Dec 2026')
@@ -2162,11 +2212,11 @@ function covOutletCard(o){
 async function _encTag(fn){
   try{ const r=await fetch(fn+'?h='+Date.now(),{method:'HEAD',cache:'no-store'}); return r.headers.get('etag')||r.headers.get('last-modified')||''; }catch(e){ return ''; }
 }
-function _dropDataCache(){ _atpData=null; _primeData=null; _kpiAll=[]; _rsskuData=null; _rsbase=null; try{ window.__HIST=null; window.__RSSKUMAP=null; }catch(e){} }
+function _dropDataCache(){ _atpData=null; _primeData=null; _kpiAll=[]; _rsskuData=null; _rsbase=null; _rssmData=null; try{ window.__HIST=null; window.__RSSKUMAP=null; }catch(e){} }
 async function forceCloudRefresh(){
   var set=function(m){ var e=document.getElementById('refreshStat'); if(e) e.textContent=m; };
   var btn=function(label,dis){ var b=document.getElementById('refreshBtn'); if(b){ b.textContent=label; b.disabled=!!dis; } };
-  var files=['atp.enc','primary.enc','sgsa.enc','mis.enc','qoc.enc','coverage.enc'];
+  var files=['atp.enc','primary.enc','sgsa.enc','mis.enc','qoc.enc','coverage.enc','rssm.enc'];
   btn('\u23f3 Working\u2026',true);
   var base={}; for(const fl of files){ base[fl]=await _encTag(fl); }
   var cfg=syncCfg();
