@@ -117,7 +117,14 @@ def rs_from_name(fn):
     return None
 
 def gather(M, days=45):
-    """Return {rs_code: (xbytes, mail_date)} — newest earning file per RS."""
+    """Return {rs_code: (xbytes, mail_date)} — newest earning file per RS.
+
+    An .xlsx attachment qualifies when EITHER its filename looks like an earning
+    report (has 'earning' and 'bep'/'ete') OR the email subject flags it
+    (contains 'rssm', 'earning', 'bep' or 'ete').  The RS is always taken from
+    the attachment filename (must contain the RS code), so several RS files can
+    ride in one 'RSSM' email.
+    """
     since=(datetime.date.today()-datetime.timedelta(days=days)).strftime("%d-%b-%Y")
     typ,data=M.uid("SEARCH",None,f'(SINCE {since})'); uids=data[0].split() if typ=="OK" else []
     found={}
@@ -125,14 +132,18 @@ def gather(M, days=45):
         typ,data=M.uid("FETCH",uid,"(RFC822)")
         if typ!="OK" or not data or not data[0]: continue
         msg=email.message_from_bytes(data[0][1])
+        subj=(msg.get("Subject") or "").lower()
+        subj_hit=any(k in subj for k in ("rssm","earning"," bep"," ete","bep ","ete "))
         for part in msg.walk():
             fn=(part.get_filename() or "")
             low=fn.lower()
-            if low.endswith(".xlsx") and "earning" in low and ("bep" in low or "ete" in low):
-                code=rs_from_name(fn)
-                if code and code not in found:
-                    payload=part.get_payload(decode=True)
-                    if payload: found[code]=(payload, msg.get("Date",""))
+            if not low.endswith(".xlsx"): continue
+            fn_hit=("earning" in low and ("bep" in low or "ete" in low))
+            if not (fn_hit or subj_hit): continue
+            code=rs_from_name(fn)
+            if code and code not in found:
+                payload=part.get_payload(decode=True)
+                if payload: found[code]=(payload, msg.get("Date",""))
     return found
 
 def main():
