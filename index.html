@@ -1915,7 +1915,7 @@ function kpiScorecardHtml(qd, archive){
       +'<div style="height:8px;background:#eef0f4;border-radius:6px;overflow:hidden;margin:0 12px"><span style="display:block;height:100%;width:'+pct+'%;background:'+(pct>=80?'#0e9f6e':pct>=60?'#d98a00':'#e02424')+'"></span></div>'
       +'<div style="padding:2px 12px 10px">'+rows+(tracked<100?'<p class="quiet" style="font-size:10px;margin:6px 0 0">Scored on '+tracked+'% of weight; '+(100-tracked)+'% awaiting a feed (counts as 0 for now).</p>':'')+'</div></div>';
   });
-  h+='<p class="quiet" style="padding:4px 2px;font-size:10.5px"><b>QTR</b> = quarter-to-date (sum of '+esc(qtr.join(', '))+'). MGP, TA, MD TA &amp; Launch are the current month. Channel Visi/WOA score once their feed is added. Score per KPI = 3 / 4 / 5 by slab.</p>';
+  h+='<p class="quiet" style="padding:4px 2px;font-size:10.5px"><b>QTR</b> = quarter-to-date (sum of '+esc(qtr.join(', '))+'). MGP, TA, MD TA &amp; Launch are the current month (MD TA is measured monthly but QPB’s score &amp; incentive settle at quarter close). Channel Visi/WOA score once their feed is added. Score per KPI = 3 / 4 / 5 by slab.</p>';
   return h;
 }
 async function renderKpis(bodyId){
