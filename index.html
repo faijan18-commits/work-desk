@@ -1141,6 +1141,7 @@ function atpResultsHtml(){
         +g.mats.map(function(m){ return '<div style="font-weight:600">'+esc(m.mat)+'</div><div style="text-align:right;font-weight:700;color:'+(m.atp<=0?'#b91c1c':'inherit')+'">'+m.atp+'</div><div style="text-align:right">'+m.intr+'</div>'; }).join('')
         +'</div>';
     }
+    card+='</div>';
     return card;
   }).join('');
   if(glist.length>300) h+='<p class="quiet" style="text-align:center">Showing top 300 of '+glist.length+' \u2014 search to narrow.</p>';
