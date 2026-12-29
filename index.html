@@ -1119,15 +1119,31 @@ let atpDepot='', atpCat='All', atpQ='', _atpData=null;
 function atpResultsHtml(){
   const all=_atpData.rows.filter(r=>r.dep===atpDepot);
   let view=all.filter(r=>(atpCat==='All'||r.pc===atpCat)&&(!atpQ||((r.desc+' '+r.mat+' '+r.cat).toLowerCase().includes(atpQ.toLowerCase()))));
-  view.sort((a,b)=>b.atp-a.atp);
+  // group by basepack (desc); one pack can have several material codes
+  const groups={};
+  view.forEach(function(r){ const k=r.desc||r.mat; const g=groups[k]||(groups[k]={desc:r.desc||r.mat,cat:r.cat,mats:[],atp:0,intr:0}); g.mats.push(r); g.atp+=r.atp; g.intr+=r.intr; });
+  let glist=Object.keys(groups).map(function(k){ return groups[k]; });
+  glist.sort(function(a,b){ return b.atp-a.atp; });
   const tAtp=view.reduce((s,r)=>s+r.atp,0),tIn=view.reduce((s,r)=>s+r.intr,0);
-  let h='<div class="tiles tiles3"><div class="tile accent"><div class="n">'+view.length+'</div><div class="l">SKUs</div></div><div class="tile"><div class="n">'+fmtK(tAtp)+'</div><div class="l">ATP</div></div><div class="tile"><div class="n">'+fmtK(tIn)+'</div><div class="l">Transit</div></div></div>';
-  const show=view.slice(0,300);
-  h+='<div class="card" style="padding:0;overflow:hidden"><table class="atpt"><colgroup><col><col class="num"><col class="num"></colgroup>'
-    +'<thead><tr><th class="l">SKU</th><th>ATP</th><th>Transit</th></tr></thead><tbody>'
-    +show.map(r=>'<tr><td class="l">'+esc(r.desc||r.mat)+'<div class="quiet" style="font-size:11px">'+(r.mat?'<b>'+esc(r.mat)+'</b>':'')+(r.cat?' \u00b7 '+esc(r.cat):'')+'</div></td><td class="b" style="color:'+(r.atp<=0?'#b91c1c':'inherit')+'">'+r.atp+'</td><td>'+r.intr+'</td></tr>').join('')
-    +'</tbody></table></div>';
-  if(view.length>300) h+='<p class="quiet" style="text-align:center">Showing top 300 of '+view.length+' \u2014 search to narrow.</p>';
+  let h='<div class="tiles tiles3"><div class="tile accent"><div class="n">'+glist.length+'</div><div class="l">SKUs</div></div><div class="tile"><div class="n">'+fmtK(tAtp)+'</div><div class="l">ATP</div></div><div class="tile"><div class="n">'+fmtK(tIn)+'</div><div class="l">Transit</div></div></div>';
+  const show=glist.slice(0,300);
+  h+=show.map(function(g){
+    g.mats.sort(function(a,b){ return b.atp-a.atp; });
+    const multi=g.mats.length>1; const atpc=g.atp<=0?'#b91c1c':'inherit';
+    let card='<div class="card" style="padding:10px">'
+      +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">'
+      +'<div style="flex:1;min-width:0"><b style="font-size:13px">'+esc(g.desc)+'</b>'
+      +'<div class="quiet" style="font-size:11px">'+(multi?('<b>'+g.mats.length+' material codes</b>'):('<b>'+esc(g.mats[0].mat)+'</b>'))+(g.cat?' \u00b7 '+esc(g.cat):'')+'</div></div>'
+      +'<div style="text-align:right;white-space:nowrap"><b style="color:'+atpc+'">'+g.atp+'</b><div class="quiet" style="font-size:11px">Tr '+g.intr+'</div></div></div>';
+    if(multi){
+      card+='<div style="margin:8px -10px -10px;border-top:1px solid var(--line)"><table class="atpt"><colgroup><col><col class="num"><col class="num"></colgroup>'
+        +'<thead><tr><th class="l">Material code</th><th>ATP</th><th>Transit</th></tr></thead><tbody>'
+        +g.mats.map(function(m){ return '<tr><td class="l">'+esc(m.mat)+'</td><td class="b" style="color:'+(m.atp<=0?'#b91c1c':'inherit')+'">'+m.atp+'</td><td>'+m.intr+'</td></tr>'; }).join('')
+        +'</tbody></table></div>';
+    }
+    return card;
+  }).join('');
+  if(glist.length>300) h+='<p class="quiet" style="text-align:center">Showing top 300 of '+glist.length+' \u2014 search to narrow.</p>';
   return h;
 }
 async function renderAtp(){
@@ -1721,7 +1737,7 @@ function kpiClose(){ document.getElementById('kpiOv').style.display='none'; }
 function kpiDelete(mi){ if(!confirm('Delete this picture from this device?')) return; (DB.kpiImages||[]).splice(mi,1); save(); renderKpis(); }
 
 /* ===================== USER GUIDE ===================== */
-const GUIDE_UPDATED='28 Dec 2026';
+const GUIDE_UPDATED='29 Dec 2026';
 function gSec(title, inner, open){
   return '<details '+(open?'open':'')+' style="margin-bottom:10px"><summary style="cursor:pointer;list-style:none;padding:13px 14px;background:#fff;border:1px solid var(--line);border-radius:12px;font-weight:700;font-size:14.5px;color:var(--ink,#1a2340)">'+title+'</summary><div class="card" style="margin-top:6px">'+inner+'</div></details>';
 }
@@ -1812,7 +1828,7 @@ function renderGuide(){
   h+=gSec('📦 Depot stock (ATP)',
     p('See what stock is in your depots (VABH / ABDH) each day, by SKU.')
     +b('How it updates')+p('Forward the <b>DEPOTWISE ATP</b> report from Outlook to faijan.labs (filename has \u201cATP\u201d). The cloud reads it, keeps your depots, encrypts it \u2014 appears in the app within ~15 min.')
-    +b('Reading it')+p('Depot picker shows <b>VABH first, then ABDH</b>. Pick a depot, filter by category, or search a SKU. The table shows only what you need: <b>ATP</b> = available to order from the depot (ATP \u2264 0 shows red), <b>Transit</b> = stock on the way in. Each row shows its <b>material code</b> under the name, so if the same pack sits under two codes you can see which code holds the ATP / transit. Sorted by highest ATP. The tiles total your selection.'));
+    +b('Reading it')+p('Depot picker shows <b>VABH first, then ABDH</b>. Pick a depot, filter by category, or search a SKU. The table shows only what you need: <b>ATP</b> = available to order from the depot (ATP \u2264 0 shows red), <b>Transit</b> = stock on the way in. Packs are grouped: one line per pack showing its <b>total ATP / Transit</b>; if a pack has several <b>material codes</b> they\u2019re listed beneath with each code\u2019s own ATP / Transit. Sorted by highest ATP. The tiles total your selection.'));
 
   // Primary
   h+=gSec('🧾 Primary (sell-in)',
