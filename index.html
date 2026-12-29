@@ -1845,16 +1845,16 @@ const KPI_GRID={
   PRP:{sub:'monthly',items:[
     {k:'MGP',w:40,src:'sales',slabs:[[97,3],[100,4],[103,5]]},
     {k:'TA',w:30,src:'ta',slabs:[[65,3],[70,4],[80,5]]},
-    {k:'S2B (HUL)',alt:'or Channel Visi',w:30,src:'s2b',slabs:[[60,3],[70,4],[75,5]]}
+    {k:'Channel Visi',w:30,src:'channel',note:'PSP 90/92/95 + V-Score 60/70/85 (50/50)'}
   ]},
-  QPB:{sub:'quarterly',items:[
-    {k:'QGP',w:60,src:'sales',slabs:[[97,3],[100,4],[103,5]]},
+  QPB:{sub:'QGP quarterly',items:[
+    {k:'QGP',w:60,src:'sales',q:true,slabs:[[97,3],[100,4],[103,5]]},
     {k:'MD TA',w:40,src:'md_ta',slabs:[[55,3],[60,4],[70,5]]}
   ]},
-  WPG:{sub:'quarterly',items:[
-    {k:'QGP',w:40,src:'sales',slabs:[[97,3],[100,4],[103,5]]},
+  WPG:{sub:'QGP quarterly',items:[
+    {k:'QGP',w:40,src:'sales',q:true,slabs:[[97,3],[100,4],[103,5]]},
     {k:'TA',w:20,src:'ta',slabs:[[65,3],[70,4],[80,5]]},
-    {k:'S2B (HUL)',alt:'or Channel WOA',w:20,src:'s2b',slabs:[[60,3],[70,4],[75,5]]},
+    {k:'Channel WOA',w:20,src:'channel',note:'OFM 55/65/75 + H&B 40/45/50 (50/50)'},
     {k:'Launch',w:20,src:'launch',slabs:[[65,4],[75,5]]}
   ]}
 };
@@ -1868,23 +1868,43 @@ function kpiAch(qd,src){
   if(src==='s2b'){ const e=qd.eco_s2b; return (e&&e.total)?(e.total.s2b_p!=null?e.total.s2b_p:(e.total.s2d_p!=null?e.total.s2d_p:null)):null; }
   return null;
 }
-function kpiScore(ach,slabs){ if(ach==null) return null; let sc=0; slabs.forEach(s=>{ if(ach>=s[0]) sc=s[1]; }); return sc; }
-function kpiScorecardHtml(qd){
+function kpiScore(ach,slabs){ if(ach==null||!slabs) return null; let sc=0; slabs.forEach(s=>{ if(ach>=s[0]) sc=s[1]; }); return sc; }
+// MOCs that make up the fiscal quarter of a given MOC label (MQ=Jan-Mar, JQ=Apr-Jun, SQ=Jul-Sep, DQ=Oct-Dec)
+function kpiQuarterMocs(mocLabel){
+  const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const m=/^([A-Za-z]{3})\s+(\d{4})$/.exec((mocLabel||'').trim()); if(!m) return [mocLabel];
+  const mi=MON.indexOf(m[1]); if(mi<0) return [mocLabel];
+  const qs=Math.floor(mi/3)*3, yr=m[2];
+  return [0,1,2].map(k=>MON[qs+k]+' '+yr);
+}
+// Quarter-to-date QGP = sum of Sales target & achievement across the quarter's MOCs, then ach%
+function kpiQgp(qd, archive){
+  if(!qd) return null;
+  const mocs=kpiQuarterMocs(qd.moc); let tt=0, ta=0, found=false;
+  const addFrom=d=>{ const b=(d&&d.blocks||[]).find(x=>x.key==='sales'); if(b&&b.total){ tt+=(b.total.t_t||0); ta+=(b.total.t_a||0); found=true; } };
+  mocs.forEach(ml=>{ if(ml===qd.moc) addFrom(qd); else if(archive && archive[ml]) addFrom(archive[ml]); });
+  if(!found) return null;
+  return tt?Math.round(ta/tt*1000)/10:0;
+}
+function kpiScorecardHtml(qd, archive){
   let h='<div class="card" style="background:linear-gradient(135deg,#0e7a4f,#0a5c3b);border:none;color:#fff">'
     +'<p class="ttl" style="color:#fff">Live KPI Scorecard</p>'
     +'<p class="sub" style="color:rgba(255,255,255,.85)">Small Town \u00b7 DC FF'+(qd&&qd.moc?(' \u00b7 MOC '+esc(qd.moc)):'')+' \u00b7 from your live QOC achievement</p></div>';
   if(!qd){ h+='<div class="card"><p class="ttl">Scorecard needs QOC</p><p class="sub">Unlock on the SGSA tab and let your QOC sync \u2014 the scorecard reads your live QOC target-vs-achievement.</p></div>'; return h; }
+  const qtr=kpiQuarterMocs(qd.moc);
   ['PRP','QPB','WPG'].forEach(function(bk){
     const b=KPI_GRID[bk]; let scoreSum=0, tracked=0;
     const rows=b.items.map(function(it){
-      const ach=kpiAch(qd,it.src), sc=kpiScore(ach,it.slabs);
+      const ach = it.q ? kpiQgp(qd,archive) : kpiAch(qd,it.src);
+      const sc=kpiScore(ach,it.slabs);
       if(sc!=null){ scoreSum+=it.w*sc/100; tracked+=it.w; }
-      const slabTxt=it.slabs.map(s=>s[0]+'%').join(' / ');
+      const slabTxt = it.slabs ? ('slabs '+it.slabs.map(s=>s[0]+'%').join(' / ')) : esc(it.note||'');
+      const perTag = it.q ? '<span style="font-size:9px;font-weight:700;color:#5b2db0;background:#efeaf9;padding:1px 5px;border-radius:999px">QTR</span>' : '';
       const col = sc===5?'#0e9f6e':sc===4?'#1f6fe0':sc===3?'#d98a00':'#b91c1c';
       const achTxt = ach==null?'\u2014':(ach+'%');
-      const scoreTxt = ach==null?'<span class="quiet" style="font-size:10px">feed later</span>':(sc?('\u2192 '+sc):'<span style="color:#b91c1c">miss</span>');
+      const scoreTxt = (it.src==='channel')?'<span class="quiet" style="font-size:10px">feed later</span>':(ach==null?'<span class="quiet" style="font-size:10px">no data</span>':(sc?('\u2192 '+sc):'<span style="color:#b91c1c">miss</span>'));
       return '<div style="display:grid;grid-template-columns:1fr auto auto;gap:3px 10px;align-items:center;padding:7px 2px;border-top:1px solid var(--line)">'
-        +'<div style="min-width:0"><b style="font-size:12.5px">'+esc(it.k)+'</b> <span class="quiet" style="font-size:10px">'+it.w+'%'+(it.alt?' \u00b7 '+esc(it.alt):'')+'</span><div class="quiet" style="font-size:10px">slabs '+slabTxt+'</div></div>'
+        +'<div style="min-width:0"><b style="font-size:12.5px">'+esc(it.k)+'</b> <span class="quiet" style="font-size:10px">'+it.w+'%</span> '+perTag+'<div class="quiet" style="font-size:10px">'+slabTxt+'</div></div>'
         +'<div style="text-align:right;font-weight:700;color:'+(ach==null?'#999':col)+'">'+achTxt+'</div>'
         +'<div style="text-align:right;font-weight:800;min-width:40px;color:'+col+'">'+scoreTxt+'</div></div>';
     }).join('');
@@ -1895,7 +1915,7 @@ function kpiScorecardHtml(qd){
       +'<div style="height:8px;background:#eef0f4;border-radius:6px;overflow:hidden;margin:0 12px"><span style="display:block;height:100%;width:'+pct+'%;background:'+(pct>=80?'#0e9f6e':pct>=60?'#d98a00':'#e02424')+'"></span></div>'
       +'<div style="padding:2px 12px 10px">'+rows+(tracked<100?'<p class="quiet" style="font-size:10px;margin:6px 0 0">Scored on '+tracked+'% of weight; '+(100-tracked)+'% awaiting a feed (counts as 0 for now).</p>':'')+'</div></div>';
   });
-  h+='<p class="quiet" style="padding:4px 2px;font-size:10.5px">Score per KPI = 3 / 4 / 5 by slab (below lowest slab = miss). PRP is monthly; QPB &amp; WPG are quarterly \u2014 shown from the current MOC\u2019s QOC until quarter-to-date totals are added. S2B is your live metric; the Channel Visi / WOA alternative needs its own feed.</p>';
+  h+='<p class="quiet" style="padding:4px 2px;font-size:10.5px"><b>QTR</b> = quarter-to-date (sum of '+esc(qtr.join(', '))+'). MGP, TA, MD TA &amp; Launch are the current month. Channel Visi/WOA score once their feed is added. Score per KPI = 3 / 4 / 5 by slab.</p>';
   return h;
 }
 async function renderKpis(bodyId){
@@ -1911,10 +1931,12 @@ async function renderKpis(bodyId){
   const manual=(DB.kpiImages||[]).map((im,i)=>({name:im.name,data:im.data,src:'manual',mi:i}));
   _kpiAll=cloud.concat(manual);
   // live scorecard from QOC (cloud if unlocked, else manual upload)
-  let qd=null;
-  if(key){ try{ const r=await fetch('qoc.enc?t='+Date.now(),{cache:'no-store'}); if(r.ok){ qd=JSON.parse(await decryptEnc(await r.json(),key)); } }catch(e){} }
+  let qd=null, qarchive={};
+  if(key){ try{ const r=await fetch('qoc.enc?t='+Date.now(),{cache:'no-store'}); if(r.ok){ qd=JSON.parse(await decryptEnc(await r.json(),key)); } }catch(e){}
+    try{ const r=await fetch('qoc_archive.enc?t='+Date.now(),{cache:'no-store'}); if(r.ok){ const a=JSON.parse(await decryptEnc(await r.json(),key)); qarchive=(a&&a.months)||{}; } }catch(e){} }
   if(!qd && DB.qocManual) qd=DB.qocManual;
-  let h=kpiScorecardHtml(qd)+'<h2 class="sec">KPI keynote pictures</h2>';
+  try{ if(DB.qocArchive){ Object.keys(DB.qocArchive).forEach(m=>{ if(!qarchive[m]) qarchive[m]=DB.qocArchive[m]; }); } }catch(e){}
+  let h=kpiScorecardHtml(qd, qarchive)+'<h2 class="sec">KPI keynote pictures</h2>';
   h+='<div class="card"><p class="sub" style="margin-top:0">Your KPI keynote pictures. Best way to add or update: <b>email the keynote PDF(s) or images to faijan.labs with \u201cKPI\u201d in the subject</b> \u2014 they appear here on <b>all your devices</b> within ~15 min, encrypted. (Or upload one just on this phone.)</p>'
     +'<div class="rowbtns"><button class="btn btn-line btn-sm" onclick="renderKpis()">\u21bb Refresh</button><button class="btn btn-line btn-sm" onclick="document.getElementById(\'kpiFile\').click()">\u2b06 Upload (this device)</button></div>'
     +'<input type="file" id="kpiFile" accept="image/*" multiple style="display:none" onchange="kpiUpload(event)"></div>';
@@ -1985,7 +2007,7 @@ function renderGuide(){
   // What's new
   h+=gSec('🆕 What\u2019s new (latest first)',
     b('30 Dec 2026')
-    +p('\u2022 <b>Live KPI Scorecard</b> (KPI tab, top) \u2014 your Small-Town DC FF grid (PRP / QPB / WPG) scored live from your QOC achievement: each KPI shows ach%, the 3/4/5 slab it hits, its weight, and a bucket score out of 5. PSP / V-Score / Channel alternatives appear once their feed is added.')
+    +p('\u2022 <b>Live KPI Scorecard</b> (KPI tab, top) \u2014 your Small-Town DC FF grid (PRP / QPB / WPG) scored live from your QOC: each KPI shows ach%, the 3/4/5 slab it hits, weight, and a bucket score out of 5. <b>QGP is quarter-to-date</b> (3-month target+ach sum); MGP/TA/MD-TA/Launch are the current month. Your channel parameter is <b>Channel Visi (PRP) / Channel WOA (WPG)</b> — scores once that feed is added.')
     +b('29 Dec 2026')
     +p('\u2022 <b>RSSM earnings redesign</b> \u2014 each RS now shows as a card with its total; tap to expand and see every salesman. A <b>Combined / BEP / ETE</b> switch lets you view both together or just BEP or just ETE, for the RS totals and each salesman. One <b>Update</b> button to upload files.<br>\u2022 <b>RSSM earnings can be uploaded in-app</b> \u2014 tap <b>Upload earning files</b> and pick the LeverEDGE .xlsx files right on your phone (no email needed); a <b>Latest / Emailed / Manual</b> switch lets you choose the source.<br>\u2022 <b>New RSSM tab</b> (was \u201cTeam\u201d) \u2014 an <b>Earnings</b> view showing salesman-wise <b>BEP</b> and <b>ETE</b> published, achievement and \u20b9 earning, per RS (pick Dhruva / Om / Monolistic / Confiance). Your old team list is still there under the <b>My team</b> sub-tab.<br>\u2022 <b>Force cloud refresh now waits for QOC</b> \u2014 it watches the QOC (and coverage) files too and waits up to ~11 min, so the big QOC build is detected instead of timing out early.<br>\u2022 <b>Secondary now rolls to the new month automatically</b> \u2014 fixed a date-reading bug (4-digit year like 01\u20192027) that was hiding January; Secondary/MIS/History all handle it now.<br>\u2022 <b>Depot stock (ATP) grouped by pack</b> \u2014 one line per pack with total ATP/Transit; if a pack has several <b>material codes</b> they\u2019re stacked beneath, each with its own ATP/Transit.<br>\u2022 Apps Script \u201ccheckAndPing\u201d now ignores transient Google errors, so those failure emails stop.')
     +b('27 Dec 2026')
