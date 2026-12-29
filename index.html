@@ -890,15 +890,29 @@ function markVisited(id){
    ============================================================ */
 function stars(n){ n=Math.max(0,Math.min(5,parseInt(n)||0)); let s='';
   for(let i=1;i<=5;i++) s+=`<span class="${i<=n?'star-on':'star-off'}">★</span>`; return `<span class="stars">${s}</span>`; }
-let rssmSub='earn', rssmRS='', rssmQ='', _rssmData=null;
+let rssmSub='earn', rssmRS='', rssmQ='', _rssmData=null, _rssmAct=null;
 function rssmSetSub(s){ rssmSub=s; render(); }
 function rssmSet(k,v){
-  if(k==='rs'){ rssmRS=v; const b=document.getElementById('teamBody'); if(b) b.innerHTML=rssmEarnHtml(); }
+  if(k==='rs'){ rssmRS=v; const b=document.getElementById('teamBody'); if(b) b.innerHTML=rssmEarnHtml(_rssmAct); }
+  if(k==='src'){ try{ localStorage.setItem('mwd_rssm_src',v); }catch(_){} render(); }
   if(k==='q'){ rssmQ=v; clearTimeout(window._rssmT); window._rssmT=setTimeout(function(){ const el=document.getElementById('rssmResults'); if(el) el.innerHTML=rssmResultsHtml(); },200); }
 }
 function _inr(v){ return '\u20b9'+Math.round(v||0).toLocaleString('en-IN'); }
+// merge emailed (cloud) + manual-upload earning data per the chosen source
+function rssmActive(){
+  const src=localStorage.getItem('mwd_rssm_src')||'auto';
+  const cloud=_rssmData, man=(DB&&DB.rssmManual)?DB.rssmManual:null;
+  if(src==='cloud') return cloud;
+  if(src==='manual') return man;
+  if(!man) return cloud; if(!cloud) return man;      // auto: manual overrides emailed per RS
+  const rs=Object.assign({},cloud.rs||{}); const mr=man.rs||{}; Object.keys(mr).forEach(c=>{ rs[c]=mr[c]; });
+  const PREF=['10C253','101458','10C676','10C711']; const all=Object.keys(rs);
+  const order=PREF.filter(c=>rs[c]).concat(all.filter(c=>PREF.indexOf(c)<0));
+  return {rs:rs,order:order,updated_at:(man.updated_at||cloud.updated_at),moc:(cloud.moc||man.moc)};
+}
 function rssmResultsHtml(){
-  const rs=_rssmData.rs[rssmRS]; if(!rs) return '';
+  const A=_rssmAct; if(!A) return '';
+  const rs=A.rs[rssmRS]; if(!rs) return '';
   let sm=rs.sm.slice();
   const q=(rssmQ||'').toLowerCase();
   if(q) sm=sm.filter(s=>((s.nm+' '+s.emp+' '+s.ch).toLowerCase().includes(q)));
@@ -923,14 +937,22 @@ function rssmResultsHtml(){
   if(!sm.length) h+='<p class="quiet" style="text-align:center">No salesman matches \u201c'+esc(rssmQ)+'\u201d.</p>';
   return h;
 }
-function rssmEarnHtml(){
-  const order=_rssmData.order||Object.keys(_rssmData.rs);
-  if(!rssmRS||!_rssmData.rs[rssmRS]) rssmRS=order[0]||'';
-  const rs=_rssmData.rs[rssmRS]||{};
-  let h='<div class="chips" style="padding:0 0 8px">'+order.map(function(c){ const nm=(_rssmData.rs[c]||{}).name||c; return '<button class="'+(c===rssmRS?'on':'')+'" onclick="rssmSet(\'rs\',\''+esc(c)+'\')">'+esc(nm)+'</button>'; }).join('')+'</div>';
-  h+='<p class="quiet" style="margin:0 2px 8px;font-size:11.5px">MOC '+esc(rs.moc||'')+(rs.date?' \u00b7 as of '+esc(rs.date):'')+(_rssmData.updated_at?' \u00b7 synced '+esc(_rssmData.updated_at):'')+'</p>';
+function rssmUploadBtn(){ return '<button class="btn btn-line btn-block" style="margin-top:8px" onclick="rssmUpload()">\u2b06 Upload earning files (.xlsx)</button>'; }
+function rssmEarnHtml(A){
+  _rssmAct=A;
+  const order=A.order||Object.keys(A.rs);
+  if(!rssmRS||!A.rs[rssmRS]) rssmRS=order[0]||'';
+  const rs=A.rs[rssmRS]||{};
+  let h='';
+  // source toggle — only when both emailed + manual data exist
+  if(_rssmData && DB && DB.rssmManual){ const src=localStorage.getItem('mwd_rssm_src')||'auto';
+    const b=(k,l)=>'<button class="'+(src===k?'on':'')+'" onclick="rssmSet(\'src\',\''+k+'\')">'+l+'</button>';
+    h+='<div class="chips" style="padding:0 0 8px">'+b('auto','Latest')+b('cloud','Emailed')+b('manual','Manual')+'</div>'; }
+  h+='<div class="chips" style="padding:0 0 8px">'+order.map(function(c){ const nm=(A.rs[c]||{}).name||c; return '<button class="'+(c===rssmRS?'on':'')+'" onclick="rssmSet(\'rs\',\''+esc(c)+'\')">'+esc(nm)+'</button>'; }).join('')+'</div>';
+  h+='<p class="quiet" style="margin:0 2px 8px;font-size:11.5px">MOC '+esc(rs.moc||'')+(rs.date?' \u00b7 as of '+esc(rs.date):'')+(A.updated_at?' \u00b7 '+esc(A.updated_at):'')+'</p>';
   h+='<input id="rssmQ" placeholder="Search salesman / code" value="'+esc(rssmQ)+'" oninput="rssmSet(\'q\',this.value)" style="margin-bottom:10px">';
   h+='<div id="rssmResults">'+rssmResultsHtml()+'</div>';
+  h+=rssmUploadBtn();
   return h;
 }
 async function renderTeam(){
@@ -939,13 +961,74 @@ async function renderTeam(){
     +'<button class="'+(rssmSub==='team'?'on':'')+'" onclick="rssmSetSub(\'team\')">\ud83d\udc65 My team</button>';
   if(rssmSub==='earn'){
     const key=localStorage.getItem('mwd_sgsa_key');
-    if(!key){ body.innerHTML=_lockCard('RSSM earnings'); return; }
-    if(!_rssmData){ body.innerHTML='<div class="card"><p class="quiet">Loading earnings\u2026</p></div>';
+    // load emailed data if unlocked; manual upload works even when locked
+    if(key && !_rssmData){ body.innerHTML='<div class="card"><p class="quiet">Loading earnings\u2026</p></div>';
       try{ const r=await fetch('rssm.enc?t='+Date.now(),{cache:'no-store'}); if(r.ok) _rssmData=JSON.parse(await decryptEnc(await r.json(),key)); }catch(e){} }
-    if(!_rssmData){ body.innerHTML='<div class="card"><p class="ttl">No earning report yet</p><p class="sub">Forward the LeverEDGE \u201cIQ ETE BEP Earning Report\u201d (one per RS) to faijan.labs \u2014 it appears here within ~15 min of arriving.</p></div>'; return; }
-    body.innerHTML=rssmEarnHtml(); return;
+    const A=rssmActive();
+    if(!A||!A.rs||!Object.keys(A.rs).length){
+      let msg = key ? 'Forward the LeverEDGE \u201cIQ ETE BEP Earning Report\u201d (one per RS) to faijan.labs, or upload them here.'
+                    : 'Unlock on the SGSA tab to see emailed earnings \u2014 or upload the files here (works without unlocking).';
+      body.innerHTML='<div class="card"><p class="ttl">No earning report yet</p><p class="sub">'+msg+'</p>'+rssmUploadBtn()+'</div>'; return;
+    }
+    body.innerHTML=rssmEarnHtml(A); return;
   }
   renderTeamList(body);
+}
+/* ---- RSSM manual upload — parsed in the browser (mirrors QOC Option C) ---- */
+function rssmParseSummary(rows,pubI,achI,earnI){
+  let hi=-1; for(let i=0;i<rows.length;i++){ if(rows[i]&&String(rows[i][0]).trim()==='Sr No'){ hi=i; break; } }
+  const out={}; if(hi<0) return out;
+  for(let r=hi+1;r<rows.length;r++){ const row=rows[r]||[]; const sr=row[0];
+    if(!(typeof sr==='number'||(typeof sr==='string'&&/^\d+$/.test(sr.trim())))) continue;
+    const emp=row[2]!=null?String(row[2]).trim():'';
+    let nm=row[1]?String(row[1]).trim():''; nm=nm.replace(/\s*-SMN\d+\s*$/,'').replace(/\s{2,}/g,' ').trim();
+    if(!nm) continue;
+    out[emp||nm]={nm:nm,ch:(row[3]?String(row[3]).trim():''),pub:Math.round(+row[pubI]||0),ach:Math.round(+row[achI]||0),earn:Math.round((+row[earnI]||0)*10)/10};
+  }
+  return out;
+}
+async function rssmFromFiles(fileList){
+  const RSN={'10C253':'Dhruva','101458':'Om','10C711':'Confiance','10C676':'Monolistic'};
+  const PREF=['10C253','101458','10C676','10C711'];
+  const picked={}; let got=0;
+  for(const f of fileList){
+    const m=f.name.match(/(10C253|101458|10C711|10C676)/)||f.name.match(/LeverEDGE_([0-9A-Za-z]+)_/);
+    const code=m&&(m[1]||m[0]); if(!code) continue;
+    const buf=await f.arrayBuffer();
+    const wb=XLSX.read(buf,{type:'array',sheetRows:200});   // cap rows: summary sheets are tiny, skips huge detail
+    const SH=n=>{ let ws=wb.Sheets[n]; if(!ws){ const k=Object.keys(wb.Sheets).find(x=>x.trim()===n.trim()); ws=k?wb.Sheets[k]:null; } if(ws) qocFixRef(ws); return ws||{}; };
+    const bep=rssmParseSummary(XLSX.utils.sheet_to_json(SH('BEP RSSP Level Report'),{header:1}),4,5,6);
+    const ete=rssmParseSummary(XLSX.utils.sheet_to_json(SH('RSSP Level Report'),{header:1}),4,5,6);
+    if(!Object.keys(bep).length && !Object.keys(ete).length) continue;
+    let date=''; (XLSX.utils.sheet_to_json(SH('BEP RSSP Level Report'),{header:1}).slice(0,6)).forEach(r=>(r||[]).forEach(c=>{ if(typeof c==='string'){ const mm=c.match(/\b\d{2}\/\d{2}\/\d{4}\b/); if(mm)date=mm[0]; } }));
+    let moc=''; const det=XLSX.utils.sheet_to_json(SH(' ETE Earning Master'),{header:1}); for(let r=0;r<det.length;r++){ const v=det[r]&&det[r][1]; if(typeof v==='string'&&/^\d{1,2}\/\d{4}$/.test(v.trim())){ moc=v.trim(); break; } }
+    const emps=[...new Set([...Object.keys(bep),...Object.keys(ete)])];
+    const sm=emps.map(e=>{ const b=bep[e]||{},x=ete[e]||{}; const nm=b.nm||x.nm||e;
+      return {emp:e,nm:nm,ch:(b.ch||x.ch||''),bp:b.pub||0,ba:b.ach||0,be:b.earn||0,ep:x.pub||0,ea:x.ach||0,ee:x.earn||0}; })
+      .filter(s=>s.nm.toLowerCase()!=='vacant');
+    sm.sort((a,b)=>(b.be+b.ee)-(a.be+a.ee));
+    picked[code]={name:RSN[code]||code,date:date,moc:moc,sm:sm}; got++;
+  }
+  let store=(DB.rssmManual&&DB.rssmManual.rs)?DB.rssmManual.rs:{};
+  Object.keys(picked).forEach(c=>{ store[c]=picked[c]; });
+  const order=PREF.filter(c=>store[c]).concat(Object.keys(store).filter(c=>PREF.indexOf(c)<0));
+  const now=new Date().toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',hour12:true});
+  DB.rssmManual={order:order,rs:store,updated_at:'uploaded '+now+' (this phone)',ts:Date.now(),_got:got};
+  return DB.rssmManual;
+}
+function rssmUpload(){
+  loadSheetJS(()=>{
+    const inp=document.createElement('input'); inp.type='file'; inp.accept='.xlsx'; inp.multiple=true;
+    inp.onchange=async e=>{ const fs=[...e.target.files]; if(!fs.length) return;
+      const body=document.getElementById('teamBody'); if(body) body.innerHTML='<div class="card"><p class="quiet">Reading '+fs.length+' file(s)\u2026 (big files take a few seconds)</p></div>';
+      try{ const payload=await rssmFromFiles(fs);
+        if(!payload._got){ alert('No earning files recognised. Pick the LeverEDGE IQ ETE BEP Earning Report .xlsx files (the name has your RS code, e.g. 10C253).'); render(); return; }
+        try{ localStorage.setItem('mwd_rssm_src','manual'); }catch(_){}
+        save(); render();
+      }catch(err){ alert('Could not read those files: '+(err&&err.message||err)); render(); }
+    };
+    inp.click();
+  });
 }
 function renderTeamList(body){
   let list=DB.team.slice();
@@ -1803,7 +1886,7 @@ function renderGuide(){
   // What's new
   h+=gSec('🆕 What\u2019s new (latest first)',
     b('29 Dec 2026')
-    +p('\u2022 <b>New RSSM tab</b> (was \u201cTeam\u201d) \u2014 an <b>Earnings</b> view showing salesman-wise <b>BEP</b> and <b>ETE</b> published, achievement and \u20b9 earning, per RS (pick Dhruva / Om / Monolistic / Confiance). Your old team list is still there under the <b>My team</b> sub-tab.<br>\u2022 <b>Force cloud refresh now waits for QOC</b> \u2014 it watches the QOC (and coverage) files too and waits up to ~11 min, so the big QOC build is detected instead of timing out early.<br>\u2022 <b>Secondary now rolls to the new month automatically</b> \u2014 fixed a date-reading bug (4-digit year like 01\u20192027) that was hiding January; Secondary/MIS/History all handle it now.<br>\u2022 <b>Depot stock (ATP) grouped by pack</b> \u2014 one line per pack with total ATP/Transit; if a pack has several <b>material codes</b> they\u2019re stacked beneath, each with its own ATP/Transit.<br>\u2022 Apps Script \u201ccheckAndPing\u201d now ignores transient Google errors, so those failure emails stop.')
+    +p('\u2022 <b>RSSM earnings can be uploaded in-app</b> \u2014 tap <b>Upload earning files</b> and pick the LeverEDGE .xlsx files right on your phone (no email needed); a <b>Latest / Emailed / Manual</b> switch lets you choose the source.<br>\u2022 <b>New RSSM tab</b> (was \u201cTeam\u201d) \u2014 an <b>Earnings</b> view showing salesman-wise <b>BEP</b> and <b>ETE</b> published, achievement and \u20b9 earning, per RS (pick Dhruva / Om / Monolistic / Confiance). Your old team list is still there under the <b>My team</b> sub-tab.<br>\u2022 <b>Force cloud refresh now waits for QOC</b> \u2014 it watches the QOC (and coverage) files too and waits up to ~11 min, so the big QOC build is detected instead of timing out early.<br>\u2022 <b>Secondary now rolls to the new month automatically</b> \u2014 fixed a date-reading bug (4-digit year like 01\u20192027) that was hiding January; Secondary/MIS/History all handle it now.<br>\u2022 <b>Depot stock (ATP) grouped by pack</b> \u2014 one line per pack with total ATP/Transit; if a pack has several <b>material codes</b> they\u2019re stacked beneath, each with its own ATP/Transit.<br>\u2022 Apps Script \u201ccheckAndPing\u201d now ignores transient Google errors, so those failure emails stop.')
     +b('27 Dec 2026')
     +p('\u2022 <b>Month roll-over fixed</b> \u2014 once a month\u2019s FINAL secondary tracker arrives, that month moves to the <b>(final)</b> chip and the <b>new month becomes current</b> (shows a \u201cnot started yet\u201d note until its first tracker lands). Applies to Secondary & MIS.<br>\u2022 <b>History now rebuilds in the cloud</b> every run \u2014 a month shows up in History (by month & by person) as soon as its final tracker is in. Dec 2026 now included.<br>\u2022 Depot ATP: search keyboard no longer flips back to letters while typing numbers; table now fits the screen (no sideways scroll) and shows the material code.<br>\u2022 New <b>Force cloud refresh</b> button (More \u2192 Live data) \u2014 one tap rebuilds from the latest mails, waits for the cloud (shows \u201cBuilding\u2026\u201d), then auto-pulls the fresh data. No need to tap twice.<br>\u2022 ATP tab tidied: updated time now sits beside the depot buttons, and SKUs / ATP / Transit are three small boxes on one line.<br>\u2022 <b>Lighter app:</b> Secondary & MIS now show only the <b>current + last month</b> (older months live in History). Removed the duplicate \u201cHistory & performance\u201d card from More \u2014 History is still one tap away via the <b>SGSA \u2192 History</b> chip.<br>\u2022 New <b>Primary by RS \u00d7 SKU</b> (More) \u2014 which RS bought which SKU for how much value (\u20b9 lacs); search by RS, or by SKU to see who bought it.<br>\u2022 <b>Primary is now one tab</b> (By RS / By SKU / Categories) \u2014 the day-by-day view is vertical (no sideways scroll), each RS shows Total + last day, and expanding an RS shows its SKUs too. Tap <b>Total/Last</b> to sort high\u2194low.<br>\u2022 New <b>By Area</b> and <b>By FF</b> views in Primary \u2014 group your RS by area or salesman. <b>By FF</b> now correctly shows that each RS is served by <b>multiple FFs split by category \u00d7 channel</b> (primary ACH from the Secondary Tracker, matching the SGSA tab); every expanded RS opens into <b>Days / SKUs / FFs</b> sub-tabs (not stacked) \u2014 including a \u201cWho covers this RS\u201d FF\u00d7category tab.<br>\u2022 Removed By FF and the FF mapping from the Primary tab (kept By Area); your RS set is now Om, Dhruva, Monolistic, Confiance.')
     +b('26 Dec 2026')
