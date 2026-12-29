@@ -108,19 +108,19 @@ def compute(xlsb_bytes):
     return tables
 
 def moc_from_name(fn):
-    m = re.search(r"MOC[ _]?(\d{2})[\u2019'_ ]?(\d{2})", fn or "")
+    m = re.search(r"MOC[ _]?(\d{2})[\u2019'_ ]?(\d{2,4})", fn or "")
     if m:
-        mm, yy = int(m.group(1)), int(m.group(2))
+        mm, yy = int(m.group(1)), int(m.group(2)); yy = yy if yy >= 100 else 2000 + yy
         try:
-            return datetime.date(2000+yy, mm, 1).strftime("%b %Y")
+            return datetime.date(yy, mm, 1).strftime("%b %Y")
         except Exception:
             pass
     return ""
 
 def moc_ym(fn):
-    m = re.search(r"MOC[ _]?(\d{2})[\u2019'_ ]?(\d{2})", fn or "")
+    m = re.search(r"MOC[ _]?(\d{2})[\u2019'_ ]?(\d{2,4})", fn or "")
     if m:
-        return (2000+int(m.group(2)), int(m.group(1)))
+        _y = int(m.group(2)); return ((_y if _y >= 100 else 2000 + _y), int(m.group(1)))
     return (0, 0)
 
 # ---------------- encrypt ----------------

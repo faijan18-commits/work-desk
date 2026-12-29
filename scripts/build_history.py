@@ -32,11 +32,11 @@ NUMCOLS = ["PRI TGT", "PRI ACH", "SEC TGT", "SEC ACH", "Yest Ach"]
 QORD = {"MQ": 1, "JQ": 2, "SQ": 3, "DQ": 4}
 
 def moc_info(fn):
-    m = re.search(r"MOC[ _]?(\d{2})[\u2019'_ ]?(\d{2})", fn or "")
+    m = re.search(r"MOC[ _]?(\d{2})[\u2019'_ ]?(\d{2,4})", fn or "")
     if not m:
         return None
     mm, yy = int(m.group(1)), int(m.group(2))
-    year = 2000 + yy
+    year = yy if yy >= 100 else 2000 + yy
     try:
         label = datetime.date(year, mm, 1).strftime("%b %Y")
     except Exception:
