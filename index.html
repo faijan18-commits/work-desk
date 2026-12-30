@@ -428,7 +428,7 @@ const DEFAULTS = { targets:[], prospects:[], team:[], todos:[], scores:{}, kpiIm
 const SEED_PROSPECTS = [];
 let DB = load();
 let cur = 'home';
-let filter = { targets:'PRP', prospects:'All', team:'All', todos:'Open' };
+let filter = { targets:'Keynote', prospects:'All', team:'All', todos:'Open' };
 let sgsaMode='sec';
 let sgMoc=null, misMoc=null;
 let qocArchiveMonth=null;   // null = current board; else a closed month label
@@ -609,13 +609,12 @@ function slabChips(slabs, a){
 }
 
 function renderTargets(){
-  const chips=[...BOARDS,'Keynote','Other'];
+  if(filter.targets!=='Keynote' && filter.targets!=='Photo') filter.targets='Keynote';
+  const chips=['Keynote','Photo'];
   document.getElementById('targetChips').innerHTML = chips.map(c=>
     `<button class="${filter.targets===c?'on':''}" onclick="setFilter('targets','${c}')">${c}</button>`).join('');
-  { const f=document.getElementById('fab'); if(f) f.style.display=(filter.targets==='Keynote')?'none':'flex'; }
-  if(filter.targets==='Keynote'){ renderKpis('targetBody'); return; }
-  if(filter.targets==='Other'){ renderCustomTargets(); return; }
-  renderScorecard(filter.targets);
+  { const f=document.getElementById('fab'); if(f) f.style.display=(filter.targets==='Photo')?'flex':'none'; }
+  renderKpis('targetBody', filter.targets==='Photo'?'photo':'keynote');
 }
 
 function renderScorecard(b){
@@ -1177,7 +1176,7 @@ function render(){
   else if(cur==='todo') renderTodo();
   else if(cur==='outlets') renderOutlets();
   else if(cur==='alerts') renderAlerts();
-  else if(cur==='kpis') renderKpis();
+  else if(cur==='kpis') renderKpis('kpisBody','keynote');
   else if(cur==='guide') renderGuide();
   else if(cur==='drives') renderDrives();
   else if(cur==='atp') renderAtp();
@@ -1193,7 +1192,7 @@ const ov=document.getElementById('ov');
 function closeSheet(){ ov.classList.remove('open'); }
 ov.addEventListener('click',e=>{ if(e.target===ov) closeSheet(); });
 function openAdd(){
-  if(cur==='targets'){ setFilter('targets','Other'); formTarget(); }
+  if(cur==='targets'){ if(filter.targets==='Photo'){ const fi=document.getElementById('kpiFile'); if(fi) fi.click(); } return; }
   else if(cur==='prospects') formProspect();
   else if(cur==='team'){ if(rssmSub==='team') formTeam(); else { rssmSub='team'; render(); } }
   else if(cur==='todo') formTodo();
@@ -2097,34 +2096,39 @@ function kpiScorecardHtml(qd, archive){
   h+='<p class="quiet" style="padding:4px 2px;font-size:10.5px"><b>QTR</b> = quarter-to-date (sum of '+esc(qtr.join(', '))+'). MGP, TA, MD TA &amp; Launch are the current month (MD TA is measured monthly but QPB’s score &amp; incentive settle at quarter close). Channel Visi/WOA score once their feed is added. Score per KPI = 3 / 4 / 5 by slab.</p>';
   return h;
 }
-async function renderKpis(bodyId){
+let _kpiMode='keynote';
+async function renderKpis(bodyId, mode){
   if(bodyId) _kpiBody=bodyId;
+  if(mode) _kpiMode=mode;
+  const m=_kpiMode;
   const body=document.getElementById(_kpiBody)||document.getElementById('kpisBody'); if(!body) return;
-  body.innerHTML='<div class="card"><p class="quiet">Loading KPIs\u2026</p></div>';
+  body.innerHTML='<div class="card"><p class="quiet">Loading\u2026</p></div>';
   const key=localStorage.getItem('mwd_sgsa_key');
   let cloud=[], locked=false;
-  try{ const r=await fetch('kpi.enc?t='+Date.now(),{cache:'no-store'});
-    if(r.ok){ const e=await r.json();
-      if(key){ try{ const d=JSON.parse(await decryptEnc(e,key)); cloud=(d.images||[]).map(im=>({name:im.name,data:im.data,src:'cloud'})); }catch(_){ locked=true; } }
-      else locked=true; } }catch(e){}
+  if(m==='keynote'){
+    try{ const r=await fetch('kpi.enc?t='+Date.now(),{cache:'no-store'});
+      if(r.ok){ const e=await r.json();
+        if(key){ try{ const d=JSON.parse(await decryptEnc(e,key)); cloud=(d.images||[]).map(im=>({name:im.name,data:im.data,src:'cloud'})); }catch(_){ locked=true; } }
+        else locked=true; } }catch(e){}
+  }
   const manual=(DB.kpiImages||[]).map((im,i)=>({name:im.name,data:im.data,src:'manual',mi:i}));
-  _kpiAll=cloud.concat(manual);
-  // live scorecard from QOC (cloud if unlocked, else manual upload)
-  let qd=null, qarchive={};
-  if(key){ try{ const r=await fetch('qoc.enc?t='+Date.now(),{cache:'no-store'}); if(r.ok){ qd=JSON.parse(await decryptEnc(await r.json(),key)); } }catch(e){}
-    try{ const r=await fetch('qoc_archive.enc?t='+Date.now(),{cache:'no-store'}); if(r.ok){ const a=JSON.parse(await decryptEnc(await r.json(),key)); qarchive=(a&&a.months)||{}; } }catch(e){} }
-  if(!qd && DB.qocManual) qd=DB.qocManual;
-  try{ if(DB.qocArchive){ Object.keys(DB.qocArchive).forEach(m=>{ if(!qarchive[m]) qarchive[m]=DB.qocArchive[m]; }); } }catch(e){}
-  let h=kpiScorecardHtml(qd, qarchive)+'<h2 class="sec">KPI keynote pictures</h2>';
-  h+='<div class="card"><p class="sub" style="margin-top:0">Your KPI keynote pictures. Best way to add or update: <b>email the keynote PDF(s) or images to faijan.labs with \u201cKPI\u201d in the subject</b> \u2014 they appear here on <b>all your devices</b> within ~15 min, encrypted. (Or upload one just on this phone.)</p>'
-    +'<div class="rowbtns"><button class="btn btn-line btn-sm" onclick="renderKpis()">\u21bb Refresh</button><button class="btn btn-line btn-sm" onclick="document.getElementById(\'kpiFile\').click()">\u2b06 Upload (this device)</button></div>'
-    +'<input type="file" id="kpiFile" accept="image/*" multiple style="display:none" onchange="kpiUpload(event)"></div>';
-  if(locked && !_kpiAll.length){ h+='<div class="card"><p class="ttl">KPIs locked</p><p class="sub">Enter your data password (SGSA tab \u2192 unlock) to see your emailed KPI pictures.</p></div>'; }
-  else if(!_kpiAll.length){ h+='<div class="card"><p class="ttl">No KPI pictures yet</p><p class="sub">Email the 2027 keynote files (FF and RS CDT) to faijan.labs with \u201cKPI\u201d in the subject \u2014 they\u2019ll show here shortly. Or tap \u201cUpload (this device)\u201d for a quick local copy.</p></div>'; }
-  else { h+='<div style="display:grid;grid-template-columns:1fr;gap:12px">'+_kpiAll.map((im,idx)=>
+  const imgs = (m==='photo') ? manual : cloud;
+  _kpiAll=imgs;
+  let h='';
+  if(m==='keynote'){
+    h+='<div class="card"><p class="sub" style="margin-top:0">Official <b>2027 KPI keynote</b> pictures. To add or update: <b>email the keynote files to faijan.labs with \u201cKPI\u201d in the subject</b> \u2014 they appear on <b>all your devices</b> within ~15 min, encrypted.</p>'
+      +'<div class="rowbtns"><button class="btn btn-line btn-sm" onclick="renderKpis()">\u21bb Refresh</button></div></div>';
+  } else {
+    h+='<div class="card"><p class="sub" style="margin-top:0">Your own <b>screenshots</b>, saved on this phone. Tap <b>+</b> or Upload to add one.</p>'
+      +'<div class="rowbtns"><button class="btn btn-line btn-sm" onclick="document.getElementById(\'kpiFile\').click()">\u2b06 Upload screenshot</button></div>'
+      +'<input type="file" id="kpiFile" accept="image/*" multiple style="display:none" onchange="kpiUpload(event)"></div>';
+  }
+  if(m==='keynote' && locked && !imgs.length){ h+='<div class="card"><p class="ttl">Keynote locked</p><p class="sub">Enter your data password (SGSA tab \u2192 unlock) to see your emailed keynote pictures.</p></div>'; }
+  else if(!imgs.length){ h+='<div class="card"><p class="ttl">'+(m==='photo'?'No screenshots yet':'No keynote pictures yet')+'</p><p class="sub">'+(m==='photo'?'Tap \u201cUpload screenshot\u201d to add a picture on this phone.':'Email the 2027 keynote files (FF and RS CDT) to faijan.labs with \u201cKPI\u201d in the subject \u2014 they\u2019ll show here shortly.')+'</p></div>'; }
+  else { h+='<div style="display:grid;grid-template-columns:1fr;gap:12px">'+imgs.map((im,idx)=>
       '<div class="card tap" style="padding:8px" onclick="kpiView('+idx+')">'
       +'<img src="'+im.data+'" alt="'+esc(im.name||'KPI')+'" style="width:100%;border-radius:8px;display:block">'
-      +'<div style="display:flex;align-items:center;gap:6px;margin-top:6px"><span class="sub" style="flex:1;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(im.name||'KPI')+(im.src==='manual'?' \u00b7 this device':'')+'</span>'
+      +'<div style="display:flex;align-items:center;gap:6px;margin-top:6px"><span class="sub" style="flex:1;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(im.name||'KPI')+'</span>'
       +(im.src==='manual'?'<button class="btn btn-line btn-sm" onclick="event.stopPropagation();kpiDelete('+im.mi+')">Delete</button>':'')+'</div></div>'
     ).join('')+'</div>'; }
   body.innerHTML=h;
@@ -2186,6 +2190,7 @@ function renderGuide(){
   // What's new
   h+=gSec('🆕 What\u2019s new (latest first)',
     b('30 Dec 2026')
+    +p('\u2022 <b>KPI tab simplified</b> \u2014 now just two sub-tabs: <b>Keynote</b> (official 2027 keynote pictures) and <b>Photo</b> (your own screenshots). The PRP/QPB/WPG live scorecard has been removed.')
     +p('\u2022 <b>Prospects</b>: added a <b>search box</b> (find by name, number, firm, area, channel\u2026) and removed the \u201cQuick add (paste contacts)\u201d tile.<br>\u2022 <b>Sales-MD removed</b> from the QOC view (Home & SGSA) since HUL dropped it \u2014 MD-TA (MD assortment) stays.')
     +p('\u2022 <b>Monthly data \u2014 email layer added</b>: forward the Party master & Beat utility files to faijan.labs and they sync to all devices, with a <b>Latest / Emailed / Manual</b> switch (same as earnings). In-app Update still works too.')
     +p('\u2022 <b>New Monthly data area</b> (More \u2192 Monthly data) \u2014 <b>Party master</b> (searchable outlet directory per RS, filter by channel HNB/DC/OFM, beat and category) and <b>Beat utility</b> (each salesman \u2192 their beats, servicing days, PLGs and outlet count). Update once a month with the LeverEDGE files.')
