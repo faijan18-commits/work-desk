@@ -279,6 +279,7 @@
       <p class="ttl">🧾 Primary (sell-in)</p>
       <p class="sub">Per RS: daily primary, category totals, and SKU-level (who bought which SKU, for how much). Your RS highlighted.</p>
     </div>
+    <div class="card tap" onclick="go('monthly')"><p class="ttl">🏪 Monthly data</p><p class="sub">Party master (outlet directory) & beat utility (salesman beats) — update once a month.</p></div>
     <div class="card tap" onclick="go('outlets')">
       <p class="ttl">🏪 Outlets & Coverage</p>
       <p class="sub">Outlet lookup & sales trend, salesman & beat coverage, gaps, territory trends.</p>
@@ -377,6 +378,11 @@
     <h2 class="sec">Primary (sell-in)</h2>
     <div id="primaryBody"></div>
   </section>
+  <section class="view" id="v-monthly">
+    <h2 class="sec">Monthly data</h2>
+    <div class="chips" id="mthChips"></div>
+    <div id="mthBody"></div>
+  </section>
 
 </main>
 
@@ -460,7 +466,7 @@ function go(v){
   cur=v; bulkNote='';
   document.querySelectorAll('.view').forEach(s=>s.classList.toggle('active', s.id==='v-'+v));
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on', b.dataset.view===v));
-  document.getElementById('fab').style.display = (v==='home'||v==='more'||v==='sgsa'||v==='outlets'||v==='alerts'||v==='history'||v==='kpis'||v==='guide'||v==='atp'||v==='primary'||v==='rssku') ? 'none':'flex';
+  document.getElementById('fab').style.display = (v==='home'||v==='more'||v==='sgsa'||v==='outlets'||v==='alerts'||v==='history'||v==='kpis'||v==='guide'||v==='atp'||v==='primary'||v==='rssku'||v==='monthly') ? 'none':'flex';
   window.scrollTo(0,0);
   render();
 }
@@ -1166,6 +1172,7 @@ function render(){
   else if(cur==='drives') renderDrives();
   else if(cur==='atp') renderAtp();
   else if(cur==='primary') renderPrimary();
+  else if(cur==='monthly') renderMonthly();
   else if(cur==='history'){ histTargetId='historyBody'; renderHistory(); }
 }
 
@@ -1840,6 +1847,144 @@ function qocMonthsBar(curMoc, archMonths, sel){
 
 /* ===================== KPIs & KEYNOTE ===================== */
 let _kpiAll=[], _kpiBody='kpisBody';
+/* ============ MONTHLY DATA — Party Master + Beat Utility ============ */
+const MTH_RSN={'10C253':'Dhruva','101458':'Om','10C711':'Confiance','10C676':'Monolistic'};
+const MTH_ORD=['10C253','101458','10C676','10C711'];
+const DAYORD=['M','Tu','W','Th','F','Sa','Su'];
+let mthSub='party', mthRS='', mthQ='', mthChan='All', mthOpen={};
+function mthRsFromName(fn){ const m=fn.match(/(10C253|101458|10C711|10C676)/); return m?m[1]:null; }
+function mthData(){ if(!DB.monthly) DB.monthly={party:{rs:{},order:[]},beat:{rs:{},order:[]},updated_at:''}; return DB.monthly; }
+function mthOrder(map){ return MTH_ORD.filter(c=>map[c]).concat(Object.keys(map).filter(c=>MTH_ORD.indexOf(c)<0)); }
+function mthParseParty(wb){
+  const sn=wb.SheetNames.find(x=>/party master report/i.test(x))||wb.SheetNames[0];
+  const rows=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1});
+  let hi=rows.findIndex(r=>r&&r.some(c=>String(c).trim().toUpperCase()==='HUL CODE')); if(hi<0) return [];
+  const H=rows[hi].map(c=>String(c==null?'':c).trim().toUpperCase()); const col=n=>H.indexOf(n);
+  const ih=col('HUL CODE'),inm=col('PARTY NAME'),ibt=col('BEAT'),iad=col('ADDRESS'),iw=col('WINI CHANNEL'),ip=col('PRIMARY CHANNEL'),ic=col('CATEGORY'),ity=col('TYPE');
+  const out=[];
+  for(let r=hi+1;r<rows.length;r++){ const row=rows[r]||[]; const hul=row[ih]; if(hul==null||hul==='') continue;
+    out.push({hul:String(hul).trim(),nm:String(row[inm]||'').trim(),bt:String(row[ibt]||'').trim(),ad:String(row[iad]||'').trim().slice(0,46),ch:String(row[iw]||'').trim(),pc:String(row[ip]||'').trim(),ca:String(row[ic]||'').trim(),ty:String(row[ity]||'').trim()}); }
+  return out;
+}
+function mthParseBeat(wb){
+  const sn=wb.SheetNames.find(x=>/outlet service info/i.test(x))||wb.SheetNames[0];
+  const rows=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1});
+  let hi=rows.findIndex(r=>r&&r.some(c=>String(c).trim()==='RSSP Code')); if(hi<0) hi=0;
+  const H=rows[hi].map(c=>String(c==null?'':c).trim()); const col=n=>H.indexOf(n);
+  const irc=col('RSSP Code'),irn=col('RSSP Name'),ibt=col('New Beat Name'),idy=col('Servicing Day'),ipl=col('New PLG'),ihul=col('Outlet HUL Code');
+  const men={};
+  for(let r=hi+1;r<rows.length;r++){ const row=rows[r]||[]; const rc=String(row[irc]||'').trim(); if(!rc) continue;
+    const m=men[rc]||(men[rc]={nm:String(row[irn]||'').trim(),beats:{},days:{},plgs:{},outs:{}});
+    const bt=String(row[ibt]||'').trim(), dy=String(row[idy]||'').trim();
+    if(bt) m.beats[bt]=m.beats[bt]||dy;
+    dy.split(/[,\s]+/).filter(Boolean).forEach(x=>{ m.days[x]=1; });
+    const pl=String(row[ipl]||'').trim(); if(pl) m.plgs[pl]=1;
+    const h=String(row[ihul]||'').trim(); if(h) m.outs[h]=1; }
+  const sortDays=a=>a.slice().sort((x,y)=>DAYORD.indexOf(x)-DAYORD.indexOf(y));
+  return Object.keys(men).map(c=>{ const m=men[c]; return {code:c,nm:m.nm,beats:Object.keys(m.beats).map(b=>({b,d:m.beats[b]})),days:sortDays(Object.keys(m.days)),plgs:Object.keys(m.plgs),nout:Object.keys(m.outs).length}; })
+    .sort((a,b)=>b.nout-a.nout);
+}
+function mthSetSub(s){ mthSub=s; mthRS=''; mthQ=''; mthOpen={}; const b=document.getElementById('mthBody'); render(); }
+function mthSet(k,v){
+  if(k==='rs'){ mthRS=v; mthQ=''; mthOpen={}; const b=document.getElementById('mthBody'); if(b) (mthSub==='party'?renderMthParty(b):renderMthBeat(b)); return; }
+  if(k==='chan'){ mthChan=v; const el=document.getElementById('mthResults'); if(el) el.innerHTML=mthPartyResultsHtml(); return; }
+  if(k==='open'){ mthOpen[v]=!mthOpen[v]; const el=document.getElementById('mthResults'); if(el) el.innerHTML=mthBeatResultsHtml(); return; }
+  if(k==='q'){ mthQ=v; clearTimeout(window._mthT); window._mthT=setTimeout(function(){ const el=document.getElementById('mthResults'); if(el) el.innerHTML=(mthSub==='party'?mthPartyResultsHtml():mthBeatResultsHtml()); },200); return; }
+}
+function mthUploadBtn(lbl){ return '<button class="btn btn-line btn-sm" onclick="mthUpload()">\u2b06 '+(lbl||'Update')+'</button>'; }
+/* ---- Party master view ---- */
+function mthPartyResultsHtml(){
+  const d=mthData(); const rs=d.party.rs[mthRS]; if(!rs) return '';
+  let outs=rs.outlets||[]; const q=(mthQ||'').toLowerCase();
+  if(mthChan!=='All') outs=outs.filter(o=>o.ch===mthChan);
+  if(q) outs=outs.filter(o=>((o.nm+' '+o.hul+' '+o.bt+' '+o.pc+' '+o.ca).toLowerCase().includes(q)));
+  const beats=new Set(outs.map(o=>o.bt)); 
+  let h='<div class="tiles tiles3"><div class="tile accent"><div class="n">'+outs.length+'</div><div class="l">Outlets</div></div>'
+    +'<div class="tile"><div class="n">'+beats.size+'</div><div class="l">Beats</div></div>'
+    +'<div class="tile"><div class="n" style="font-size:14px">'+esc(mthChan)+'</div><div class="l">Channel</div></div></div>';
+  const chBg={HNB:'#fdecef',DC:'#e8f0fe',OFM:'#eafaf0'},chFg={HNB:'#c0392b',DC:'#1f4fd6',OFM:'#1e8f55'};
+  const show=outs.slice(0,250);
+  h+=show.map(function(o){ const bg=chBg[o.ch]||'#eef0f4',fg=chFg[o.ch]||'#555';
+    return '<div class="card" style="padding:9px 11px"><div style="display:flex;justify-content:space-between;gap:8px"><div style="flex:1;min-width:0">'
+      +'<b style="font-size:12.5px">'+esc(o.nm||o.hul)+'</b><div class="quiet" style="font-size:10.5px;margin-top:2px">'+esc(o.bt||'')+(o.ca&&o.ca!=='NA'?' \u00b7 '+esc(o.ca):'')+'</div>'
+      +(o.ad?'<div class="quiet" style="font-size:10px;margin-top:1px">'+esc(o.ad)+'</div>':'')+'</div>'
+      +'<div style="white-space:nowrap"><span style="background:'+bg+';color:'+fg+';font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px">'+esc(o.ch||'-')+'</span>'
+      +(o.pc?'<div class="quiet" style="font-size:10px;text-align:right;margin-top:3px">'+esc(o.pc)+'</div>':'')+'</div></div></div>'; }).join('');
+  if(outs.length>250) h+='<p class="quiet" style="text-align:center">Showing 250 of '+outs.length+' \u2014 search or filter to narrow.</p>';
+  if(!outs.length) h+='<p class="quiet" style="text-align:center">No outlet matches.</p>';
+  return h;
+}
+function renderMthParty(body){
+  const d=mthData(); const order=d.party.order||mthOrder(d.party.rs);
+  if(!order.length){ body.innerHTML='<div class="card"><p class="ttl">No party master yet</p><p class="sub">Tap Update and pick the LeverEDGE Party Master files (one per RS).</p>'+mthUploadBtn('Upload party master')+'</div>'; return; }
+  if(!mthRS||!d.party.rs[mthRS]) mthRS=order[0];
+  const rs=d.party.rs[mthRS]||{outlets:[]};
+  const chans=['All'].concat(Array.from(new Set((rs.outlets||[]).map(o=>o.ch).filter(Boolean))));
+  let h='<div class="rowbtns" style="margin:-2px 0 10px">'+mthUploadBtn('Update')+'</div>';
+  h+='<div class="chips" style="padding:0 0 8px">'+order.map(c=>'<button class="'+(c===mthRS?'on':'')+'" onclick="mthSet(\'rs\',\''+c+'\')">'+esc((d.party.rs[c]||{}).name||c)+'</button>').join('')+'</div>';
+  h+='<div class="chips" style="padding:0 0 8px">'+chans.map(c=>'<button class="'+(c===mthChan?'on':'')+'" onclick="mthSet(\'chan\',\''+esc(c)+'\')">'+esc(c)+'</button>').join('')+'</div>';
+  h+=(d.updated_at?'<p class="quiet" style="margin:0 2px 8px;font-size:11px">'+esc(d.updated_at)+'</p>':'');
+  h+='<input id="mthQ" placeholder="Search outlet / beat / code" value="'+esc(mthQ)+'" oninput="mthSet(\'q\',this.value)" style="margin-bottom:10px">';
+  h+='<div id="mthResults">'+mthPartyResultsHtml()+'</div>';
+  body.innerHTML=h;
+}
+/* ---- Beat utility view ---- */
+function mthBeatResultsHtml(){
+  const d=mthData(); const rs=d.beat.rs[mthRS]; if(!rs) return '';
+  let men=rs.men||[]; const q=(mthQ||'').toLowerCase();
+  if(q) men=men.filter(m=>((m.nm+' '+m.code+' '+m.beats.map(b=>b.b).join(' ')).toLowerCase().includes(q)));
+  const tOut=men.reduce((a,m)=>a+m.nout,0), tBeat=men.reduce((a,m)=>a+m.beats.length,0);
+  let h='<div class="tiles tiles3"><div class="tile accent"><div class="n">'+men.length+'</div><div class="l">Salesmen</div></div>'
+    +'<div class="tile"><div class="n">'+tBeat+'</div><div class="l">Beats</div></div>'
+    +'<div class="tile"><div class="n">'+tOut+'</div><div class="l">Outlets</div></div></div>';
+  h+=men.map(function(m){ const open=q?true:!!mthOpen[m.code];
+    let card='<div class="card" style="padding:0;overflow:hidden"><div class="tap" style="padding:11px 12px;display:flex;justify-content:space-between;gap:8px;align-items:center" onclick="mthSet(\'open\',\''+m.code+'\')">'
+      +'<div style="flex:1;min-width:0"><b>'+esc(m.nm||m.code)+'</b><div class="quiet" style="font-size:10.5px;margin-top:2px">'+esc(m.code)+' \u00b7 '+m.days.join(' ')+(m.plgs.length?' \u00b7 '+m.plgs.join('/'):'')+'</div></div>'
+      +'<div style="text-align:right;white-space:nowrap"><b>'+m.nout+'</b><div class="quiet" style="font-size:10px">'+(open?m.beats.length+' beats \u25b2':m.beats.length+' beats \u25bc')+'</div></div></div>';
+    if(open){ card+='<div style="padding:0 12px 10px">'+m.beats.map(b=>'<div style="display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding:6px 2px;font-size:12px"><span style="flex:1;min-width:0">'+esc(b.b)+'</span><span class="quiet" style="white-space:nowrap">'+esc(b.d||'')+'</span></div>').join('')+'</div>'; }
+    return card+'</div>'; }).join('');
+  if(!men.length) h+='<p class="quiet" style="text-align:center">No salesman matches.</p>';
+  return h;
+}
+function renderMthBeat(body){
+  const d=mthData(); const order=d.beat.order||mthOrder(d.beat.rs);
+  if(!order.length){ body.innerHTML='<div class="card"><p class="ttl">No beat utility yet</p><p class="sub">Tap Update and pick the LeverEDGE Beat Mapping Utility files (one per RS).</p>'+mthUploadBtn('Upload beat utility')+'</div>'; return; }
+  if(!mthRS||!d.beat.rs[mthRS]) mthRS=order[0];
+  let h='<div class="rowbtns" style="margin:-2px 0 10px">'+mthUploadBtn('Update')+'</div>';
+  h+='<div class="chips" style="padding:0 0 8px">'+order.map(c=>'<button class="'+(c===mthRS?'on':'')+'" onclick="mthSet(\'rs\',\''+c+'\')">'+esc((d.beat.rs[c]||{}).name||c)+'</button>').join('')+'</div>';
+  h+=(d.updated_at?'<p class="quiet" style="margin:0 2px 8px;font-size:11px">'+esc(d.updated_at)+'</p>':'');
+  h+='<input id="mthQ" placeholder="Search salesman / beat" value="'+esc(mthQ)+'" oninput="mthSet(\'q\',this.value)" style="margin-bottom:10px">';
+  h+='<div id="mthResults">'+mthBeatResultsHtml()+'</div>';
+  body.innerHTML=h;
+}
+function renderMonthly(){
+  const chips=document.getElementById('mthChips'), body=document.getElementById('mthBody');
+  chips.innerHTML='<button class="'+(mthSub==='party'?'on':'')+'" onclick="mthSetSub(\'party\')">\ud83c\udfea Party master</button>'
+    +'<button class="'+(mthSub==='beat'?'on':'')+'" onclick="mthSetSub(\'beat\')">\ud83d\uddfa\ufe0f Beat utility</button>';
+  if(mthSub==='party') renderMthParty(body); else renderMthBeat(body);
+}
+function mthUpload(){
+  loadSheetJS(()=>{
+    const inp=document.createElement('input'); inp.type='file'; inp.accept='.xlsx'; inp.multiple=true;
+    inp.onchange=async e=>{ const fs=[...e.target.files]; if(!fs.length) return;
+      const body=document.getElementById('mthBody'); if(body) body.innerHTML='<div class="card"><p class="quiet">Reading '+fs.length+' file(s)\u2026</p></div>';
+      const d=mthData(); let np=0,nb=0;
+      try{ for(const f of fs){ const code=mthRsFromName(f.name); if(!code) continue; const low=f.name.toLowerCase();
+          const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});
+          if(low.includes('party master')){ const o=mthParseParty(wb); if(o.length){ d.party.rs[code]={name:MTH_RSN[code]||code,outlets:o}; np++; } }
+          else if(low.includes('beat_mapping')||low.includes('beat mapping')||low.includes('beat')){ const m=mthParseBeat(wb); if(m.length){ d.beat.rs[code]={name:MTH_RSN[code]||code,men:m}; nb++; } }
+        }
+        d.party.order=mthOrder(d.party.rs); d.beat.order=mthOrder(d.beat.rs);
+        const now=new Date().toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',hour12:true});
+        d.updated_at='updated '+now+' (this phone)';
+        if(!np&&!nb){ alert('No Party Master or Beat Utility files recognised. Pick the LeverEDGE files (name has the RS code and \u201cParty Master\u201d or \u201cBeat Mapping\u201d).'); render(); return; }
+        save(); render();
+      }catch(err){ alert('Could not read those files: '+(err&&err.message||err)); render(); }
+    };
+    inp.click();
+  });
+}
+
 /* ===== Live KPI scorecard — Small Town DC FF (2027 keynote grid) ===== */
 const KPI_GRID={
   PRP:{sub:'monthly',items:[
@@ -2007,6 +2152,7 @@ function renderGuide(){
   // What's new
   h+=gSec('🆕 What\u2019s new (latest first)',
     b('30 Dec 2026')
+    +p('\u2022 <b>New Monthly data area</b> (More \u2192 Monthly data) \u2014 <b>Party master</b> (searchable outlet directory per RS, filter by channel HNB/DC/OFM, beat and category) and <b>Beat utility</b> (each salesman \u2192 their beats, servicing days, PLGs and outlet count). Update once a month with the LeverEDGE files.')
     +p('\u2022 <b>Live KPI Scorecard</b> (KPI tab, top) \u2014 your Small-Town DC FF grid (PRP / QPB / WPG) scored live from your QOC: each KPI shows ach%, the 3/4/5 slab it hits, weight, and a bucket score out of 5. <b>QGP is quarter-to-date</b> (3-month target+ach sum); MGP/TA/MD-TA/Launch are the current month. Your channel parameter is <b>Channel Visi (PRP) / Channel WOA (WPG)</b> — scores once that feed is added.')
     +b('29 Dec 2026')
     +p('\u2022 <b>RSSM earnings redesign</b> \u2014 each RS now shows as a card with its total; tap to expand and see every salesman. A <b>Combined / BEP / ETE</b> switch lets you view both together or just BEP or just ETE, for the RS totals and each salesman. One <b>Update</b> button to upload files.<br>\u2022 <b>RSSM earnings can be uploaded in-app</b> \u2014 tap <b>Upload earning files</b> and pick the LeverEDGE .xlsx files right on your phone (no email needed); a <b>Latest / Emailed / Manual</b> switch lets you choose the source.<br>\u2022 <b>New RSSM tab</b> (was \u201cTeam\u201d) \u2014 an <b>Earnings</b> view showing salesman-wise <b>BEP</b> and <b>ETE</b> published, achievement and \u20b9 earning, per RS (pick Dhruva / Om / Monolistic / Confiance). Your old team list is still there under the <b>My team</b> sub-tab.<br>\u2022 <b>Force cloud refresh now waits for QOC</b> \u2014 it watches the QOC (and coverage) files too and waits up to ~11 min, so the big QOC build is detected instead of timing out early.<br>\u2022 <b>Secondary now rolls to the new month automatically</b> \u2014 fixed a date-reading bug (4-digit year like 01\u20192027) that was hiding January; Secondary/MIS/History all handle it now.<br>\u2022 <b>Depot stock (ATP) grouped by pack</b> \u2014 one line per pack with total ATP/Transit; if a pack has several <b>material codes</b> they\u2019re stacked beneath, each with its own ATP/Transit.<br>\u2022 Apps Script \u201ccheckAndPing\u201d now ignores transient Google errors, so those failure emails stop.')
