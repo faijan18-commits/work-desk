@@ -2819,12 +2819,12 @@ async function renderHistory(){
   const who='<div class="chips sgmode" style="margin-bottom:10px"><button class="'+(!isRS?'on':'')+'" onclick="histWho=\'emp\';renderHistory()">Employees</button><button class="'+(isRS?'on':'')+'" onclick="histWho=\'rs\';renderHistory()">RS</button></div>';
   const PT=histPersonTables(isRS);
   body.innerHTML=tabs+vt+who
-    +'<div class="card" style="background:linear-gradient(135deg,var(--blue),var(--blue-d));border:none;color:#fff"><p class="ttl" style="color:#fff">By '+(isRS?'RS':'employee')+' \u2014 Year 2026</p><p class="sub" style="color:rgba(255,255,255,.85)">Tap + on any '+(isRS?'RS':'name')+' to open month & quarter detail \u00b7 \u20b9 Lakhs</p></div>'
+    +'<div class="card" style="background:linear-gradient(135deg,var(--blue),var(--blue-d));border:none;color:#fff"><p class="ttl" style="color:#fff">By '+(isRS?'RS':'employee')+' \u2014 Year 2026</p><p class="sub" style="color:rgba(255,255,255,.85)">Tap + on any '+(isRS?'RS':'name')+' to open month & quarter detail</p></div>'
     +'<div style="height:12px"></div>'
     +sgDcTable('D+F+NUTS \u2014 DC Channel', PT.dc_dfn)
     +sgDcTable('PP \u2014 DC Channel', PT.dc_pp)
     +(PT.ofm.rows.length?sgOfmTable('OFM Channel (PP + D+F+NUTS)', PT.ofm):'')
-    +'<p class="quiet" style="padding:6px 2px 2px">+ expands to Jan\u2013Nov, then MQ/JQ/SQ/DQ. Ach% colour: green \u2265 70, amber 40\u201370, red < 40. \u20b9 Lakhs.</p>';
+    +'<p class="quiet" style="padding:6px 2px 2px">+ expands to Jan\u2013Nov, then MQ/JQ/SQ/DQ. Ach% colour: green \u2265 70, amber 40\u201370, red < 40.</p>';
 }
 
 /* ---------- PWA install ---------- */
