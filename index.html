@@ -1855,6 +1855,27 @@ let mthSub='party', mthRS='', mthQ='', mthChan='All', mthOpen={};
 function mthRsFromName(fn){ const m=fn.match(/(10C253|101458|10C711|10C676)/); return m?m[1]:null; }
 function mthData(){ if(!DB.monthly) DB.monthly={party:{rs:{},order:[]},beat:{rs:{},order:[]},updated_at:''}; return DB.monthly; }
 function mthOrder(map){ return MTH_ORD.filter(c=>map[c]).concat(Object.keys(map).filter(c=>MTH_ORD.indexOf(c)<0)); }
+let _mthCloud=null, _mthLoaded=false;
+async function mthLoadCloud(){
+  const key=localStorage.getItem('mwd_sgsa_key'); if(!key) return;
+  _mthCloud={party:{rs:{},order:[]},beat:{rs:{},order:[]},updated_at:''};
+  try{ const r=await fetch('partymaster.enc?t='+Date.now(),{cache:'no-store'}); if(r.ok){ const p=JSON.parse(await decryptEnc(await r.json(),key)); _mthCloud.party={rs:p.rs||{},order:p.order||[]}; _mthCloud.updated_at=p.updated_at||''; } }catch(e){}
+  try{ const r=await fetch('beatutility.enc?t='+Date.now(),{cache:'no-store'}); if(r.ok){ const b=JSON.parse(await decryptEnc(await r.json(),key)); _mthCloud.beat={rs:b.rs||{},order:b.order||[]}; if(!_mthCloud.updated_at) _mthCloud.updated_at=b.updated_at||''; } }catch(e){}
+}
+// merged view: cloud (emailed) + manual upload, by chosen source
+function mthView(){
+  const man=mthData(); const cl=_mthCloud||{party:{rs:{},order:[]},beat:{rs:{},order:[]},updated_at:''};
+  const src=localStorage.getItem('mwd_mth_src')||'auto';
+  const merge=(a,b)=>{ if(src==='cloud') return {rs:a.rs||{},order:mthOrder(a.rs||{})}; if(src==='manual') return {rs:b.rs||{},order:mthOrder(b.rs||{})};
+    const rs=Object.assign({},a.rs||{}); Object.keys(b.rs||{}).forEach(c=>{ rs[c]=b.rs[c]; }); return {rs:rs,order:mthOrder(rs)}; };
+  const nz=o=>o&&o.rs&&Object.keys(o.rs).length;
+  return {party:merge(cl.party,man.party), beat:merge(cl.beat,man.beat),
+    updated_at:(src==='cloud'?cl.updated_at:src==='manual'?man.updated_at:(man.updated_at||cl.updated_at)),
+    hasCloud:!!(nz(cl.party)||nz(cl.beat)), hasManual:!!(nz(man.party)||nz(man.beat))};
+}
+function mthSrcChips(v){ if(!(v.hasCloud&&v.hasManual)) return ''; const src=localStorage.getItem('mwd_mth_src')||'auto';
+  const b=(k,l)=>'<button class="'+(src===k?'on':'')+'" onclick="mthSet(\''+'src\',\''+k+'\')">'+l+'</button>';
+  return '<div class="chips" style="padding:0 0 8px">'+b('auto','Latest')+b('cloud','Emailed')+b('manual','Manual')+'</div>'; }
 function mthParseParty(wb){
   const sn=wb.SheetNames.find(x=>/party master report/i.test(x))||wb.SheetNames[0];
   const rows=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1});
@@ -1887,6 +1908,7 @@ function mthParseBeat(wb){
 function mthSetSub(s){ mthSub=s; mthRS=''; mthQ=''; mthOpen={}; const b=document.getElementById('mthBody'); render(); }
 function mthSet(k,v){
   if(k==='rs'){ mthRS=v; mthQ=''; mthOpen={}; const b=document.getElementById('mthBody'); if(b) (mthSub==='party'?renderMthParty(b):renderMthBeat(b)); return; }
+  if(k==='src'){ try{localStorage.setItem('mwd_mth_src',v);}catch(_){} const b=document.getElementById('mthBody'); if(b) (mthSub==='party'?renderMthParty(b):renderMthBeat(b)); return; }
   if(k==='chan'){ mthChan=v; const el=document.getElementById('mthResults'); if(el) el.innerHTML=mthPartyResultsHtml(); return; }
   if(k==='open'){ mthOpen[v]=!mthOpen[v]; const el=document.getElementById('mthResults'); if(el) el.innerHTML=mthBeatResultsHtml(); return; }
   if(k==='q'){ mthQ=v; clearTimeout(window._mthT); window._mthT=setTimeout(function(){ const el=document.getElementById('mthResults'); if(el) el.innerHTML=(mthSub==='party'?mthPartyResultsHtml():mthBeatResultsHtml()); },200); return; }
@@ -1894,7 +1916,7 @@ function mthSet(k,v){
 function mthUploadBtn(lbl){ return '<button class="btn btn-line btn-sm" onclick="mthUpload()">\u2b06 '+(lbl||'Update')+'</button>'; }
 /* ---- Party master view ---- */
 function mthPartyResultsHtml(){
-  const d=mthData(); const rs=d.party.rs[mthRS]; if(!rs) return '';
+  const d=mthView(); const rs=d.party.rs[mthRS]; if(!rs) return '';
   let outs=rs.outlets||[]; const q=(mthQ||'').toLowerCase();
   if(mthChan!=='All') outs=outs.filter(o=>o.ch===mthChan);
   if(q) outs=outs.filter(o=>((o.nm+' '+o.hul+' '+o.bt+' '+o.pc+' '+o.ca).toLowerCase().includes(q)));
@@ -1915,22 +1937,22 @@ function mthPartyResultsHtml(){
   return h;
 }
 function renderMthParty(body){
-  const d=mthData(); const order=d.party.order||mthOrder(d.party.rs);
-  if(!order.length){ body.innerHTML='<div class="card"><p class="ttl">No party master yet</p><p class="sub">Tap Update and pick the LeverEDGE Party Master files (one per RS).</p>'+mthUploadBtn('Upload party master')+'</div>'; return; }
-  if(!mthRS||!d.party.rs[mthRS]) mthRS=order[0];
-  const rs=d.party.rs[mthRS]||{outlets:[]};
+  const v=mthView(); const d=v.party; const order=d.order;
+  if(!order.length){ body.innerHTML='<div class="card"><p class="ttl">No party master yet</p><p class="sub">Tap Update and pick the LeverEDGE Party Master files (one per RS), or forward them to faijan.labs.</p>'+mthUploadBtn('Upload party master')+'</div>'; return; }
+  if(!mthRS||!d.rs[mthRS]) mthRS=order[0];
+  const rs=d.rs[mthRS]||{outlets:[]};
   const chans=['All'].concat(Array.from(new Set((rs.outlets||[]).map(o=>o.ch).filter(Boolean))));
-  let h='<div class="rowbtns" style="margin:-2px 0 10px">'+mthUploadBtn('Update')+'</div>';
-  h+='<div class="chips" style="padding:0 0 8px">'+order.map(c=>'<button class="'+(c===mthRS?'on':'')+'" onclick="mthSet(\'rs\',\''+c+'\')">'+esc((d.party.rs[c]||{}).name||c)+'</button>').join('')+'</div>';
+  let h='<div class="rowbtns" style="margin:-2px 0 10px">'+mthUploadBtn('Update')+'</div>'+mthSrcChips(v);
+  h+='<div class="chips" style="padding:0 0 8px">'+order.map(c=>'<button class="'+(c===mthRS?'on':'')+'" onclick="mthSet(\'rs\',\''+c+'\')">'+esc((d.rs[c]||{}).name||c)+'</button>').join('')+'</div>';
   h+='<div class="chips" style="padding:0 0 8px">'+chans.map(c=>'<button class="'+(c===mthChan?'on':'')+'" onclick="mthSet(\'chan\',\''+esc(c)+'\')">'+esc(c)+'</button>').join('')+'</div>';
-  h+=(d.updated_at?'<p class="quiet" style="margin:0 2px 8px;font-size:11px">'+esc(d.updated_at)+'</p>':'');
+  h+=(v.updated_at?'<p class="quiet" style="margin:0 2px 8px;font-size:11px">'+esc(v.updated_at)+'</p>':'');
   h+='<input id="mthQ" placeholder="Search outlet / beat / code" value="'+esc(mthQ)+'" oninput="mthSet(\'q\',this.value)" style="margin-bottom:10px">';
   h+='<div id="mthResults">'+mthPartyResultsHtml()+'</div>';
   body.innerHTML=h;
 }
 /* ---- Beat utility view ---- */
 function mthBeatResultsHtml(){
-  const d=mthData(); const rs=d.beat.rs[mthRS]; if(!rs) return '';
+  const d=mthView(); const rs=d.beat.rs[mthRS]; if(!rs) return '';
   let men=rs.men||[]; const q=(mthQ||'').toLowerCase();
   if(q) men=men.filter(m=>((m.nm+' '+m.code+' '+m.beats.map(b=>b.b).join(' ')).toLowerCase().includes(q)));
   const tOut=men.reduce((a,m)=>a+m.nout,0), tBeat=men.reduce((a,m)=>a+m.beats.length,0);
@@ -1947,20 +1969,22 @@ function mthBeatResultsHtml(){
   return h;
 }
 function renderMthBeat(body){
-  const d=mthData(); const order=d.beat.order||mthOrder(d.beat.rs);
-  if(!order.length){ body.innerHTML='<div class="card"><p class="ttl">No beat utility yet</p><p class="sub">Tap Update and pick the LeverEDGE Beat Mapping Utility files (one per RS).</p>'+mthUploadBtn('Upload beat utility')+'</div>'; return; }
-  if(!mthRS||!d.beat.rs[mthRS]) mthRS=order[0];
-  let h='<div class="rowbtns" style="margin:-2px 0 10px">'+mthUploadBtn('Update')+'</div>';
-  h+='<div class="chips" style="padding:0 0 8px">'+order.map(c=>'<button class="'+(c===mthRS?'on':'')+'" onclick="mthSet(\'rs\',\''+c+'\')">'+esc((d.beat.rs[c]||{}).name||c)+'</button>').join('')+'</div>';
-  h+=(d.updated_at?'<p class="quiet" style="margin:0 2px 8px;font-size:11px">'+esc(d.updated_at)+'</p>':'');
+  const v=mthView(); const d=v.beat; const order=d.order;
+  if(!order.length){ body.innerHTML='<div class="card"><p class="ttl">No beat utility yet</p><p class="sub">Tap Update and pick the LeverEDGE Beat Mapping Utility files (one per RS), or forward them to faijan.labs.</p>'+mthUploadBtn('Upload beat utility')+'</div>'; return; }
+  if(!mthRS||!d.rs[mthRS]) mthRS=order[0];
+  let h='<div class="rowbtns" style="margin:-2px 0 10px">'+mthUploadBtn('Update')+'</div>'+mthSrcChips(v);
+  h+='<div class="chips" style="padding:0 0 8px">'+order.map(c=>'<button class="'+(c===mthRS?'on':'')+'" onclick="mthSet(\'rs\',\''+c+'\')">'+esc((d.rs[c]||{}).name||c)+'</button>').join('')+'</div>';
+  h+=(v.updated_at?'<p class="quiet" style="margin:0 2px 8px;font-size:11px">'+esc(v.updated_at)+'</p>':'');
   h+='<input id="mthQ" placeholder="Search salesman / beat" value="'+esc(mthQ)+'" oninput="mthSet(\'q\',this.value)" style="margin-bottom:10px">';
   h+='<div id="mthResults">'+mthBeatResultsHtml()+'</div>';
   body.innerHTML=h;
 }
-function renderMonthly(){
+async function renderMonthly(){
   const chips=document.getElementById('mthChips'), body=document.getElementById('mthBody');
   chips.innerHTML='<button class="'+(mthSub==='party'?'on':'')+'" onclick="mthSetSub(\'party\')">\ud83c\udfea Party master</button>'
     +'<button class="'+(mthSub==='beat'?'on':'')+'" onclick="mthSetSub(\'beat\')">\ud83d\uddfa\ufe0f Beat utility</button>';
+  const key=localStorage.getItem('mwd_sgsa_key');
+  if(key && !_mthLoaded){ _mthLoaded=true; body.innerHTML='<div class="card"><p class="quiet">Loading\u2026</p></div>'; await mthLoadCloud(); }
   if(mthSub==='party') renderMthParty(body); else renderMthBeat(body);
 }
 function mthUpload(){
@@ -2152,6 +2176,7 @@ function renderGuide(){
   // What's new
   h+=gSec('🆕 What\u2019s new (latest first)',
     b('30 Dec 2026')
+    +p('\u2022 <b>Monthly data \u2014 email layer added</b>: forward the Party master & Beat utility files to faijan.labs and they sync to all devices, with a <b>Latest / Emailed / Manual</b> switch (same as earnings). In-app Update still works too.')
     +p('\u2022 <b>New Monthly data area</b> (More \u2192 Monthly data) \u2014 <b>Party master</b> (searchable outlet directory per RS, filter by channel HNB/DC/OFM, beat and category) and <b>Beat utility</b> (each salesman \u2192 their beats, servicing days, PLGs and outlet count). Update once a month with the LeverEDGE files.')
     +p('\u2022 <b>Live KPI Scorecard</b> (KPI tab, top) \u2014 your Small-Town DC FF grid (PRP / QPB / WPG) scored live from your QOC: each KPI shows ach%, the 3/4/5 slab it hits, weight, and a bucket score out of 5. <b>QGP is quarter-to-date</b> (3-month target+ach sum); MGP/TA/MD-TA/Launch are the current month. Your channel parameter is <b>Channel Visi (PRP) / Channel WOA (WPG)</b> — scores once that feed is added.')
     +b('29 Dec 2026')
@@ -2564,11 +2589,11 @@ function covOutletCard(o){
 async function _encTag(fn){
   try{ const r=await fetch(fn+'?h='+Date.now(),{method:'HEAD',cache:'no-store'}); return r.headers.get('etag')||r.headers.get('last-modified')||''; }catch(e){ return ''; }
 }
-function _dropDataCache(){ _atpData=null; _primeData=null; _kpiAll=[]; _rsskuData=null; _rsbase=null; _rssmData=null; try{ window.__HIST=null; window.__RSSKUMAP=null; }catch(e){} }
+function _dropDataCache(){ _atpData=null; _primeData=null; _kpiAll=[]; _rsskuData=null; _rsbase=null; _rssmData=null; _mthCloud=null; _mthLoaded=false; try{ window.__HIST=null; window.__RSSKUMAP=null; }catch(e){} }
 async function forceCloudRefresh(){
   var set=function(m){ var e=document.getElementById('refreshStat'); if(e) e.textContent=m; };
   var btn=function(label,dis){ var b=document.getElementById('refreshBtn'); if(b){ b.textContent=label; b.disabled=!!dis; } };
-  var files=['atp.enc','primary.enc','sgsa.enc','mis.enc','qoc.enc','coverage.enc','rssm.enc'];
+  var files=['atp.enc','primary.enc','sgsa.enc','mis.enc','qoc.enc','coverage.enc','rssm.enc','partymaster.enc','beatutility.enc'];
   btn('\u23f3 Working\u2026',true);
   var base={}; for(const fl of files){ base[fl]=await _encTag(fl); }
   var cfg=syncCfg();
