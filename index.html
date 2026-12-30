@@ -1752,15 +1752,14 @@ function sgPendingCard(d, refreshFn, mis){
 function renderSgsaData(d, refreshFn){
   refreshFn = refreshFn || 'renderSgsa';
   if(d.pending || !d.tables || !d.tables.dc_dfn){ return sgPendingCard(d, refreshFn, false); }
-  let h='<div class="card" style="background:linear-gradient(135deg,var(--blue),var(--blue-d));border:none;color:#fff">'
-    +'<p class="ttl" style="color:#fff">SGSA FF \u2014 Secondary Tracker</p>'
-    +'<p class="sub" style="color:rgba(255,255,255,.85)">'+esc(d.moc||'')+' \u00b7 Area = SGSA \u00b7 \u20b9 Lakhs</p>'
-    +'<div class="barlbl" style="color:rgba(255,255,255,.85);margin-top:10px"><span>'+esc(d.updated_at||'')+'</span></div></div>';
+  let h='<div class="card" style="background:linear-gradient(135deg,var(--blue),var(--blue-d));border:none;color:#fff;padding:10px 12px">'
+    +'<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><p class="ttl" style="color:#fff;margin:0">SGSA FF</p><span style="color:#fff;font-weight:700;font-size:13px;white-space:nowrap">'+esc(d.moc||'')+'</span></div>'
+    +(d.updated_at?'<div style="color:rgba(255,255,255,.82);font-size:11px;margin-top:3px">'+esc(d.updated_at)+'</div>':'')+'</div>';
   h+='<div class="rowbtns" style="margin:-2px 0 12px"><button class="btn btn-line btn-sm" onclick="'+refreshFn+'()">\u21bb Refresh</button><button class="btn btn-line btn-sm" onclick="sgsaForget()">Change password</button></div>';
   h+=sgDcTable('D+F+NUTS \u2014 DC Channel', d.tables.dc_dfn);
   h+=sgDcTable('PP \u2014 DC Channel', d.tables.dc_pp);
   h+=sgOfmTable('OFM Channel (PP + D+F+NUTS)', d.tables.ofm);
-  h+='<p class="quiet" style="padding:6px 2px 2px">Ach% colour: green \u2265 70, amber 40\u201370, red < 40. Yesterday = latest day secondary sales vs full-month target (navy). All figures in \u20b9 Lakhs.</p>';
+  h+='<p class="quiet" style="padding:6px 2px 2px">Ach% colour: green \u2265 70, amber 40\u201370, red < 40. Yesterday = latest-day secondary vs full-month target (navy).</p>';
   return h;
 }
 function sgsaUnlockForm(){
@@ -1811,10 +1810,9 @@ function misTable(title,t){
 }
 function renderMisData(d){
   if(d.pending || !d.tables || !d.tables.dfn){ return sgPendingCard(d, 'renderSgsa', true); }
-  let h='<div class="card" style="background:linear-gradient(135deg,#0e7a50,#0a5c3c);border:none;color:#fff">'
-    +'<p class="ttl" style="color:#fff">MIS Execution \u2014 SGSA</p>'
-    +'<p class="sub" style="color:rgba(255,255,255,.85)">MOC '+esc(d.moc||'')+' \u00b7 Area = SGSA \u00b7 FF-wise</p>'
-    +'<div class="barlbl" style="color:rgba(255,255,255,.85);margin-top:10px"><span>Updated '+esc(d.updated_at||'')+'</span></div></div>';
+  let h='<div class="card" style="background:linear-gradient(135deg,#0e7a50,#0a5c3c);border:none;color:#fff;padding:10px 12px">'
+    +'<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><p class="ttl" style="color:#fff;margin:0">MIS Execution <span style="font-weight:600;font-size:11px;opacity:.85">FF-wise</span></p><span style="color:#fff;font-weight:700;font-size:13px;white-space:nowrap">'+esc(d.moc||'')+'</span></div>'
+    +(d.updated_at?'<div style="color:rgba(255,255,255,.82);font-size:11px;margin-top:3px">Updated '+esc(d.updated_at)+'</div>':'')+'</div>';
   h+='<div class="rowbtns" style="margin:-2px 0 12px"><button class="btn btn-line btn-sm" onclick="renderSgsa()">\u21bb Refresh</button><button class="btn btn-line btn-sm" onclick="sgsaForget()">Change password</button></div>';
   h+=misTable('D+F+NUTS', d.tables.dfn);
   h+=misTable('PP', d.tables.pp);
@@ -2192,6 +2190,7 @@ function renderGuide(){
   // What's new
   h+=gSec('🆕 What\u2019s new (latest first)',
     b('30 Dec 2026')
+    +p('\u2022 <b>SGSA headers compacted</b> \u2014 smaller header box with the MOC beside the title; dropped the redundant <b>Area = SGSA</b> and <b>\u20b9 Lakhs</b> labels (MOC and update time kept) across SGSA FF and MIS.')
     +p('\u2022 <b>Prospects stages changed</b>: removed <b>New</b> \u2014 a prospect you add now starts at <b>In Talks</b>; renamed <b>Converted \u2192 Crisil</b> (your final financial-audit stage). Existing prospects are moved over automatically.')
     +p('\u2022 <b>KPI tab simplified</b> \u2014 now just two sub-tabs: <b>Keynote</b> (official 2027 keynote pictures) and <b>Photo</b> (your own screenshots). The PRP/QPB/WPG live scorecard has been removed.')
     +p('\u2022 <b>Prospects</b>: added a <b>search box</b> (find by name, number, firm, area, channel\u2026) and removed the \u201cQuick add (paste contacts)\u201d tile.<br>\u2022 <b>Sales-MD removed</b> from the QOC view (Home & SGSA) since HUL dropped it \u2014 MD-TA (MD assortment) stays.')
