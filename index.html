@@ -427,6 +427,8 @@ const KEY = 'mwd_data_v1';
 const DEFAULTS = { targets:[], prospects:[], team:[], todos:[], scores:{}, kpiImages:[], drives:[], meta:{owner:'', updatedAt:null} };
 const SEED_PROSPECTS = [];
 let DB = load();
+function _migrateProspects(){ (DB.prospects||[]).forEach(p=>{ if(p.status==='New') p.status='In Talks'; else if(p.status==='Converted') p.status='Crisil'; }); }
+_migrateProspects();
 let cur = 'home';
 let filter = { targets:'Keynote', prospects:'All', team:'All', todos:'Open' };
 let sgsaMode='sec';
@@ -484,7 +486,7 @@ function renderHeader(){
    HOME
    ============================================================ */
 function renderHome(){
-  const prospectsDue = DB.prospects.filter(p=>{ const df=dayDiff(p.nextVisit); return df!==null && df<=0 && !['Converted','Dropped'].includes(p.status); }).length;
+  const prospectsDue = DB.prospects.filter(p=>{ const df=dayDiff(p.nextVisit); return df!==null && df<=0 && !['Crisil','Dropped'].includes(p.status); }).length;
   const inTalks = DB.prospects.filter(p=>p.status==='In Talks').length;
   const workToday = DB.team.filter(t=>t.workToday).length;
   const prp = computeBoard('PRP');
@@ -513,7 +515,7 @@ function renderHome(){
       ${t.phone?`<a class="btn btn-sm btn-call" href="tel:${esc(t.phone)}" onclick="event.stopPropagation()">📞 Call</a>`:''}
       </div></div>`; });
   }
-  const due = DB.prospects.filter(p=>{ const df=dayDiff(p.nextVisit); return df!==null && df<=0 && !['Converted','Dropped'].includes(p.status); })
+  const due = DB.prospects.filter(p=>{ const df=dayDiff(p.nextVisit); return df!==null && df<=0 && !['Crisil','Dropped'].includes(p.status); })
     .sort((a,b)=>(a.nextVisit||'').localeCompare(b.nextVisit||''));
   h+='<h2 class="sec">Prospects to meet</h2>';
   if(due.length){
@@ -722,10 +724,10 @@ function openSlabs(){
 /* ============================================================
    PROSPECTS (RS prospect list)
    ============================================================ */
-const P_STATUS = ['New','In Talks','Converted','Dropped'];
+const P_STATUS = ['In Talks','Crisil','Dropped'];
 function waNum(p){ let d=String(p||'').replace(/\D/g,''); if(d.length===10) d='91'+d; else if(d.length===11&&d[0]==='0') d='91'+d.slice(1); return d; }
-function statusPill(s){ const m={New:'p-grey','In Talks':'p-amber',Hot:'p-red',Converted:'p-green',Dropped:'p-grey'};
-  return `<span class="pill ${m[s]||'p-grey'}"><span class="dot"></span>${esc(s||'New')}</span>`; }
+function statusPill(s){ const m={'In Talks':'p-amber',Hot:'p-red',Crisil:'p-green',Dropped:'p-grey'};
+  return `<span class="pill ${m[s]||'p-grey'}"><span class="dot"></span>${esc(s||'In Talks')}</span>`; }
 let prospQ='';
 function prospCardHtml(p){
   const df=dayDiff(p.nextVisit);
@@ -813,7 +815,7 @@ function doQuickAdd(){
   let added=0, skipped=0;
   lines.forEach(line=>{ const r=parsePasteLine(line); if(!r||!r.name) return;
     if(r.phone && findByTel(r.phone)){ skipped++; return; }
-    DB.prospects.unshift({id:uid(),name:r.name,firm:'',area:'',phone:r.phone,channel:'',currentBiz:r.biz||'',potential:'',status:'New',nextAction:'',nextVisit:'',lastVisit:'',notes:'',createdAt:today()});
+    DB.prospects.unshift({id:uid(),name:r.name,firm:'',area:'',phone:r.phone,channel:'',currentBiz:r.biz||'',potential:'',status:'In Talks',nextAction:'',nextVisit:'',lastVisit:'',notes:'',createdAt:today()});
     added++; });
   if(added) save();
   closeSheet();
@@ -849,7 +851,7 @@ function handleVcf(text){
     const phone=cleanTel(c.tel); const name=(c.name||phone||'').trim();
     if(!name) return;
     if(phone && findByTel(phone)){ skipped++; return; }
-    DB.prospects.unshift({id:uid(),name,firm:c.org||'',area:c.city||'',phone,channel:'',currentBiz:'',potential:'',status:'New',nextAction:'',nextVisit:'',lastVisit:'',notes:c.email?'Email: '+c.email:'',createdAt:today()});
+    DB.prospects.unshift({id:uid(),name,firm:c.org||'',area:c.city||'',phone,channel:'',currentBiz:'',potential:'',status:'In Talks',nextAction:'',nextVisit:'',lastVisit:'',notes:c.email?'Email: '+c.email:'',createdAt:today()});
     added++;
   });
   if(added) save();
@@ -886,7 +888,7 @@ async function addFromContacts(){
       if(!name) return;
       if(phone && findByTel(phone)){ skipped++; return; }
       const em=(c.email||[])[0];
-      DB.prospects.unshift({id:uid(),name,firm:'',area:contactArea(c),phone,channel:'',currentBiz:'',potential:'',status:'New',nextAction:'',nextVisit:'',lastVisit:'',notes:em?'Email: '+em:'',createdAt:today()});
+      DB.prospects.unshift({id:uid(),name,firm:'',area:contactArea(c),phone,channel:'',currentBiz:'',potential:'',status:'In Talks',nextAction:'',nextVisit:'',lastVisit:'',notes:em?'Email: '+em:'',createdAt:today()});
       added++;
     });
     if(added) save();
@@ -1505,7 +1507,7 @@ function primeSet(k,v){
 
 /* ---- PROSPECT form ---- */
 function formProspect(id){
-  const p = id?DB.prospects.find(x=>x.id===id):{status:'New'};
+  const p = id?DB.prospects.find(x=>x.id===id):{status:'In Talks'};
   const seg = P_STATUS.map(s=>`<label><input type="radio" name="pstat" value="${s}" ${p.status===s?'checked':''}><span>${s}</span></label>`).join('');
   openSheet(`<h3>${id?'Edit':'Add'} prospect</h3>
     ${id?'':`<button type="button" class="btn btn-primary btn-block" onclick="pickContact()">📇 Pick from phone contacts</button><label style="margin-top:12px">Or quick paste (name + number)</label><textarea id="f_paste" placeholder="Paste contact text, e.g. Rajesh 9876543210 Dabur Adajan"></textarea><button type="button" class="btn btn-ghost btn-block" style="margin-top:8px" onclick="fillFromPaste()">⚡ Fill from paste</button>`}
@@ -1637,7 +1639,7 @@ function restore(e){
   r.onload=()=>{ try{
     const d=JSON.parse(r.result);
     if(!confirm('This will replace all current data with the backup. Continue?')) return;
-    DB=Object.assign(structuredClone(DEFAULTS),d);
+    DB=Object.assign(structuredClone(DEFAULTS),d); _migrateProspects();
     save(); render(); renderHeader(); alert('Backup restored ✓');
   }catch(err){ alert('That file is not a valid backup.'); } };
   r.readAsText(f);
@@ -2190,6 +2192,7 @@ function renderGuide(){
   // What's new
   h+=gSec('🆕 What\u2019s new (latest first)',
     b('30 Dec 2026')
+    +p('\u2022 <b>Prospects stages changed</b>: removed <b>New</b> \u2014 a prospect you add now starts at <b>In Talks</b>; renamed <b>Converted \u2192 Crisil</b> (your final financial-audit stage). Existing prospects are moved over automatically.')
     +p('\u2022 <b>KPI tab simplified</b> \u2014 now just two sub-tabs: <b>Keynote</b> (official 2027 keynote pictures) and <b>Photo</b> (your own screenshots). The PRP/QPB/WPG live scorecard has been removed.')
     +p('\u2022 <b>Prospects</b>: added a <b>search box</b> (find by name, number, firm, area, channel\u2026) and removed the \u201cQuick add (paste contacts)\u201d tile.<br>\u2022 <b>Sales-MD removed</b> from the QOC view (Home & SGSA) since HUL dropped it \u2014 MD-TA (MD assortment) stays.')
     +p('\u2022 <b>Monthly data \u2014 email layer added</b>: forward the Party master & Beat utility files to faijan.labs and they sync to all devices, with a <b>Latest / Emailed / Manual</b> switch (same as earnings). In-app Update still works too.')
@@ -2669,7 +2672,7 @@ async function syncPull(opts){
     if(!j||!j.ok||!j.data||j.data==='{}'){ syncStatus('Nothing in cloud yet'); return; }
     const remote=JSON.parse(await decryptEnc(JSON.parse(j.data), key));
     const rT=(remote.meta&&remote.meta.updatedAt)||0, lT=(DB.meta&&DB.meta.updatedAt)||0;
-    if(rT>lT){ DB=Object.assign(structuredClone(DEFAULTS), remote); localStorage.setItem(KEY,JSON.stringify(DB)); renderHeader(); render(); syncStatus('Pulled newer data \u2713'); }
+    if(rT>lT){ DB=Object.assign(structuredClone(DEFAULTS), remote); _migrateProspects(); localStorage.setItem(KEY,JSON.stringify(DB)); renderHeader(); render(); syncStatus('Pulled newer data \u2713'); }
     else syncStatus('Already up to date \u2713');
   }catch(e){ syncStatus('Could not read cloud \u2014 check secret / password'); }
 }
