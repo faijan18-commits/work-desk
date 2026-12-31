@@ -430,7 +430,7 @@ let DB = load();
 function _migrateProspects(){ (DB.prospects||[]).forEach(p=>{ if(p.status==='New') p.status='In Talks'; else if(p.status==='Converted') p.status='Crisil'; }); }
 _migrateProspects();
 let cur = 'home';
-let filter = { targets:'Keynote', prospects:'All', team:'All', todos:'Open' };
+let filter = { targets:'KPI', prospects:'All', team:'All', todos:'Open' };
 let sgsaMode='sec';
 let sgMoc=null, misMoc=null;
 let qocArchiveMonth=null;   // null = current board; else a closed month label
@@ -489,12 +489,10 @@ function renderHome(){
   const prospectsDue = DB.prospects.filter(p=>{ const df=dayDiff(p.nextVisit); return df!==null && df<=0 && !['Crisil','Dropped'].includes(p.status); }).length;
   const inTalks = DB.prospects.filter(p=>p.status==='In Talks').length;
   const workToday = DB.team.filter(t=>t.workToday).length;
-  const prp = computeBoard('PRP');
   const tilesEl = document.getElementById('homeTiles');
   tilesEl.innerHTML = `
     <div class="tile accent"><div class="n">${prospectsDue}</div><div class="l">Prospects to meet (due/overdue)</div></div>
     <div class="tile"><div class="n">${inTalks}</div><div class="l">In talks</div></div>
-    <div class="tile"><div class="n">${prp.total.toFixed(1)}<span style="font-size:13px;color:var(--muted)">/5</span></div><div class="l">PRP score now</div></div>
     <div class="tile"><div class="n">${workToday}</div><div class="l">Team to work with today</div></div>`;
 
   let h='';
@@ -610,16 +608,57 @@ function slabChips(slabs, a){
     :`<div class="slab ${hit===sc?'slab-on':''}">≥${th}%<b>Score ${sc}</b></div>`).join('')+`</div>`;
 }
 
+let _kpiChan=null, _kpiChanLoaded=false, _kpiBoard='PRP';
+const CHAN_RS=[['10C253','Dhruva'],['101458','Om'],['10C711','Confiance']];
+async function kpiChanLoad(){
+  const key=localStorage.getItem('mwd_sgsa_key'); if(!key){ _kpiChanLoaded=true; return; }
+  try{ const r=await fetch('kpichannel.enc?t='+Date.now(),{cache:'no-store'}); if(r.ok){ _kpiChan=JSON.parse(await decryptEnc(await r.json(),key)); } }catch(e){}
+  _kpiChanLoaded=true;
+}
 function renderTargets(){
-  if(filter.targets!=='Keynote' && filter.targets!=='Photo') filter.targets='Keynote';
-  const chips=['Keynote','Photo'];
+  if(filter.targets!=='KPI' && filter.targets!=='Photo') filter.targets='KPI';
+  const chips=['KPI','Photo'];
   document.getElementById('targetChips').innerHTML = chips.map(c=>
     `<button class="${filter.targets===c?'on':''}" onclick="setFilter('targets','${c}')">${c}</button>`).join('');
   { const f=document.getElementById('fab'); if(f) f.style.display=(filter.targets==='Photo')?'flex':'none'; }
-  renderKpis('targetBody', filter.targets==='Photo'?'photo':'keynote');
+  if(filter.targets==='Photo') renderKpis('targetBody','photo');
+  else renderKpiLive();
 }
+function kpiTile(label,val,sub){
+  const v=(val==null)?'\u2014':(typeof val==='number'?Math.round(val)+'%':val);
+  return '<div class="tile"><div class="n">'+v+'</div><div class="l">'+label+(sub?' <span style="color:var(--muted)">'+sub+'</span>':'')+'</div></div>';
+}
+function kpiChanCardsHtml(){
+  if(!localStorage.getItem('mwd_sgsa_key'))
+    return '<div class="card"><p class="ttl">Locked</p><p class="sub">Open the SGSA tab once and enter your data password to see your channel tracking.</p></div>';
+  if(!_kpiChan || !_kpiChan.rs)
+    return '<div class="card"><p class="ttl">Channel data not loaded yet</p><p class="sub">Email the <b>PSP</b>, <b>V Score</b> and <b>Channel</b> files to <b>faijan.labs</b> (with PSP / V Score / Channel / KPI in the subject). They build in the cloud and show here on all devices within ~15 min.</p></div>';
+  const up=_kpiChan.updated_at?(' \u00b7 updated '+_kpiChan.updated_at):'';
+  let h='<p class="sub" style="margin:2px 2px 9px">Per RS'+up+'. PSP = visibility (OSA/SOS/Asset/Promo), V = pre-compliance visibility, WOA = outlets hitting their channel target.</p>';
+  CHAN_RS.forEach(([code,nm])=>{
+    const d=_kpiChan.rs[code]; if(!d) return;
+    const psp=d.psp||{}, vs=d.vscore||{}, woa=d.woa||{};
+    h+='<div class="card"><p class="ttl" style="margin:0 0 8px">'+nm+'</p><div class="tiles tiles3">'
+      +kpiTile('PSP score', psp.score, psp.outlets?('\u00b7 '+psp.outlets+' ol'):'')
+      +kpiTile('V score', vs.pct, vs.outlets?('\u00b7 '+vs.outlets+' ol'):'')
+      +kpiTile('Channel WOA', woa.pct, (woa.achieved!=null&&woa.target_outlets!=null)?('\u00b7 '+woa.achieved+'/'+woa.target_outlets):'')
+      +'</div></div>';
+  });
+  return h;
+}
+async function renderKpiLive(){
+  const body=document.getElementById('targetBody'); if(!body) return;
+  if(!_kpiChanLoaded){ body.innerHTML='<div class="card"><p class="quiet">Loading\u2026</p></div>'; await kpiChanLoad(); }
+  const boards=['PRP','QPB','WPG'];
+  let h='<h2 class="sec" style="margin-top:4px">Channel tracking</h2>'+kpiChanCardsHtml();
+  h+='<h2 class="sec">Scorecard</h2>';
+  h+='<div class="chips" style="margin-bottom:10px">'+boards.map(b=>'<button class="'+(_kpiBoard===b?'on':'')+'" onclick="setKpiBoard(\''+b+'\')">'+b+'</button>').join('')+'</div>';
+  h+=scorecardHtml(_kpiBoard);
+  body.innerHTML=h;
+}
+function setKpiBoard(b){ _kpiBoard=b; renderKpiLive(); }
 
-function renderScorecard(b){
+function scorecardHtml(b){
   const cfg=SCORECARDS[b], sc=getScores(b), comp=computeBoard(b);
   const pct = Math.round(comp.total/5*100);
   const hasVar = cfg.params.some(p=>p.variant);
@@ -664,8 +703,9 @@ function renderScorecard(b){
     h+=`</div>`;
   });
   h+=`<p class="quiet" style="padding:4px 2px 2px">Type your current achievement % for each KPI — the score (3/4/5) and your weighted total out of 5 update automatically. Below the minimum slab counts as 0. For Parameter 3 with channel OIs, the lower of the two scores is used. Tell me if any rule is different and I'll adjust it.</p>`;
-  document.getElementById('targetBody').innerHTML=h;
+  return h;
 }
+function renderScorecard(b){ document.getElementById('targetBody').innerHTML=scorecardHtml(b); }
 function setChannel(b,v){ getScores(b).channel=v; save(); render(); }
 function saveScore(b,key,v){ getScores(b).vals[key]=(v||'').trim(); save(); render(); }
 
@@ -2189,7 +2229,11 @@ function renderGuide(){
 
   // What's new
   h+=gSec('🆕 What\u2019s new (latest first)',
-    b('30 Dec 2026')
+    b('31 Dec 2026')
+    +p('\u2022 <b>Cloud sync fixed for large data</b> \u2014 adding the Party master had quietly broken cloud sync (the encryption step choked on big data), so uploads weren\u2019t reaching your other devices. Fixed \u2014 uploads of any size now sync. On a device that\u2019s behind, tap <b>More \u2192 Cloud sync \u2192 Pull now</b>.')
+    +p('\u2022 <b>KPI tab reworked</b> \u2014 two sub-tabs: <b>KPI</b> (live tracking) and <b>Photo</b> (your screenshots). KPI shows <b>per-RS channel tracking</b> \u2014 PSP score, V score and Channel WOA for Dhruva / Om / Confiance \u2014 above the PRP / QPB / WPG scorecard. The <b>PRP score moved off Home</b> into here.')
+    +p('\u2022 <b>Channel data feed</b> \u2014 PSP, V Score and Channel (WOA) now build per RS in the cloud: email the files to faijan.labs (with PSP / V Score / Channel / KPI in the subject) and they appear on all devices, encrypted.')
+    +b('30 Dec 2026')
     +p('\u2022 <b>SGSA headers compacted</b> \u2014 smaller header box with the MOC beside the title; dropped the redundant <b>Area = SGSA</b> and <b>\u20b9 Lakhs</b> labels (MOC and update time kept) across SGSA FF and MIS.')
     +p('\u2022 <b>Prospects stages changed</b>: removed <b>New</b> \u2014 a prospect you add now starts at <b>In Talks</b>; renamed <b>Converted \u2192 Crisil</b> (your final financial-audit stage). Existing prospects are moved over automatically.')
     +p('\u2022 <b>KPI tab simplified</b> \u2014 now just two sub-tabs: <b>Keynote</b> (official 2027 keynote pictures) and <b>Photo</b> (your own screenshots). The PRP/QPB/WPG live scorecard has been removed.')
@@ -2611,7 +2655,7 @@ function _dropDataCache(){ _atpData=null; _primeData=null; _kpiAll=[]; _rsskuDat
 async function forceCloudRefresh(){
   var set=function(m){ var e=document.getElementById('refreshStat'); if(e) e.textContent=m; };
   var btn=function(label,dis){ var b=document.getElementById('refreshBtn'); if(b){ b.textContent=label; b.disabled=!!dis; } };
-  var files=['atp.enc','primary.enc','sgsa.enc','mis.enc','qoc.enc','coverage.enc','rssm.enc','partymaster.enc','beatutility.enc'];
+  var files=['atp.enc','primary.enc','sgsa.enc','mis.enc','qoc.enc','coverage.enc','rssm.enc','partymaster.enc','beatutility.enc','kpichannel.enc'];
   btn('\u23f3 Working\u2026',true);
   var base={}; for(const fl of files){ base[fl]=await _encTag(fl); }
   var cfg=syncCfg();

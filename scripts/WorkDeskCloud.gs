@@ -22,7 +22,7 @@ function checkAndPing(){
   if(!token){ Logger.log('Set GH_TOKEN in Script Properties first.'); return; }
   var last = Number(p.getProperty('LAST_PING_TS') || 0), newest = last;
   // any recent mail carrying our data files
-  var q = 'newer_than:2h has:attachment (filename:xlsb OR filename:xlsx OR filename:pdf OR subject:secondary OR subject:MIS OR subject:"daily mis" OR subject:coverage OR filename:coverage.json OR subject:ATP OR subject:DEPOTWISE OR subject:primary OR subject:KPI OR subject:keynote)';
+  var q = 'newer_than:2h has:attachment (filename:xlsb OR filename:xlsx OR filename:pdf OR subject:secondary OR subject:MIS OR subject:"daily mis" OR subject:coverage OR filename:coverage.json OR subject:ATP OR subject:DEPOTWISE OR subject:primary OR subject:KPI OR subject:keynote OR subject:PSP OR subject:Channel OR subject:"V Score" OR subject:VScore)';
   var threads = GmailApp.search(q, 0, 30);
   for (var i=0; i<threads.length; i++){
     var msgs = threads[i].getMessages();
