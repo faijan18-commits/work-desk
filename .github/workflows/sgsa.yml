@@ -25,7 +25,7 @@ jobs:
           python-version: '3.11'
 
       - name: Install deps
-        run: pip install pandas pyxlsb openpyxl cryptography pymupdf Pillow
+        run: pip install pandas pyxlsb openpyxl cryptography pymupdf Pillow google-api-python-client google-auth
 
       - name: Build SGSA data
         env:
@@ -114,6 +114,8 @@ jobs:
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           DATA_KEY: ${{ secrets.DATA_KEY }}
+          GOOGLE_SA_KEY: ${{ secrets.GOOGLE_SA_KEY }}
+          DRIVE_FOLDER_ID: ${{ secrets.DRIVE_FOLDER_ID }}
         run: python scripts/update_monthly.py
 
       - name: Build KPI channel (PSP + V Score + Channel WOA)
@@ -122,6 +124,8 @@ jobs:
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           DATA_KEY: ${{ secrets.DATA_KEY }}
+          GOOGLE_SA_KEY: ${{ secrets.GOOGLE_SA_KEY }}
+          DRIVE_FOLDER_ID: ${{ secrets.DRIVE_FOLDER_ID }}
         run: python scripts/update_kpichannel.py
 
       - name: Build Primary RS x SKU (value)

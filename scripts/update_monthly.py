@@ -148,10 +148,29 @@ def _write(path, rs_map, prev, key, inner_key):
 def main():
     key=os.environ.get("DATA_KEY","")
     pprev=_load_prev(PM_ENC, key); bprev=_load_prev(BU_ENC, key)
-    M=imaplib.IMAP4_SSL("imap.gmail.com"); M.login(os.environ["GMAIL_USER"], os.environ["GMAIL_APP_PASSWORD"])
-    try: M.select('"[Gmail]/All Mail"')
-    except Exception: M.select("INBOX")
-    pfound, bfound=gather(M); M.logout()
+    pfound, bfound={}, {}
+    # Drive (primary source) — read the shared Drive folder first
+    try:
+        import cloud_input
+        for fn, data in cloud_input.drive_files():
+            low=fn.lower()
+            if not low.endswith(".xlsx"): continue
+            code=rs_from_name(fn)
+            if not code: continue
+            if "party master" in low: pfound.setdefault(code, data)
+            elif "beat_mapping" in low or "beat mapping" in low: bfound.setdefault(code, data)
+    except Exception as ex:
+        print("  ! drive:", ex)
+    # Gmail (fallback) — fill any RS not already found in Drive
+    try:
+        M=imaplib.IMAP4_SSL("imap.gmail.com"); M.login(os.environ["GMAIL_USER"], os.environ["GMAIL_APP_PASSWORD"])
+        try: M.select('"[Gmail]/All Mail"')
+        except Exception: M.select("INBOX")
+        ep, eb=gather(M); M.logout()
+        for k,v in ep.items(): pfound.setdefault(k,v)
+        for k,v in eb.items(): bfound.setdefault(k,v)
+    except Exception as ex:
+        print("  ! gmail:", ex)
 
     pmap, pfresh=_build(pfound, pprev, parse_party, "party")
     bmap, bfresh=_build(bfound, bprev, parse_beat, "beat")

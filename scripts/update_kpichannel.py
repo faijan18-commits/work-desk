@@ -208,11 +208,23 @@ def main():
     key=os.environ.get("DATA_KEY","")
     prev=_load_prev(KC_ENC, key)
     found={}
+    # Drive (primary source) — read the shared Drive folder first
+    try:
+        import cloud_input
+        for fn, data in cloud_input.drive_files():
+            low=fn.lower()
+            if not (low.endswith(".xlsx") or low.endswith(".xlsb")): continue
+            kind=classify(fn)
+            if kind and kind not in found: found[kind]=data
+    except Exception as ex:
+        print("  ! drive:", ex)
+    # Gmail (fallback) — fill any kind not already found in Drive
     try:
         M=imaplib.IMAP4_SSL("imap.gmail.com"); M.login(os.environ["GMAIL_USER"], os.environ["GMAIL_APP_PASSWORD"])
         try: M.select('"[Gmail]/All Mail"')
         except Exception: M.select("INBOX")
-        found=gather(M); M.logout()
+        for k,v in gather(M).items(): found.setdefault(k,v)
+        M.logout()
     except Exception as ex:
         print("  ! gmail:", ex)
 
